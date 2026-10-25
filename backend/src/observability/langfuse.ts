@@ -14,10 +14,31 @@ export function initLangfuseTracing(): void {
 
   try {
     if (config.langfuse.publicKey && config.langfuse.secretKey) {
+      // Polyfill instrumentationScope on OpenTelemetry Span prototype for compatibility with @langfuse/otel
+      try {
+        const dummyProvider = new NodeTracerProvider();
+        const dummyTracer = dummyProvider.getTracer('nexagent-orchestrator', '1.0.0');
+        const dummySpan = dummyTracer.startSpan('__init__');
+        const SpanProto = Object.getPrototypeOf(dummySpan);
+        if (SpanProto && (!('instrumentationScope' in SpanProto) || !(dummySpan as any).instrumentationScope)) {
+          Object.defineProperty(SpanProto, 'instrumentationScope', {
+            get() {
+              return (this as any).instrumentationLibrary || { name: 'nexagent-orchestrator', version: '1.0.0' };
+            },
+            configurable: true,
+            enumerable: true,
+          });
+        }
+        dummySpan.end();
+      } catch (polyErr) {
+        logger.debug({ polyErr }, '[LANGFUSE] Span prototype polyfill note');
+      }
+
       const processor = new LangfuseSpanProcessor({
         publicKey: config.langfuse.publicKey,
         secretKey: config.langfuse.secretKey,
         baseUrl: config.langfuse.baseUrl,
+        shouldExportSpan: () => true,
       });
 
       tracerProvider = new NodeTracerProvider({
@@ -25,7 +46,7 @@ export function initLangfuseTracing(): void {
       });
 
       tracerProvider.register();
-      logger.info('[LANGFUSE] Tracing initialized with OpenTelemetry SDK.');
+      logger.info(`[LANGFUSE] Tracing initialized with OpenTelemetry SDK (${config.langfuse.baseUrl}).`);
     } else {
       logger.info('[LANGFUSE] Keys missing — tracing runs in no-op mode (spans still created locally).');
     }

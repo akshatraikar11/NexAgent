@@ -68,7 +68,7 @@ export async function generateDualLLMResponse(
         geminiModel.generateContent(fullPrompt),
         groqClient.chat.completions.create({
           messages: [{ role: 'user', content: fullPrompt }],
-          model: 'llama-3.1-8b-instant',
+          model: process.env.GROQ_MODEL || 'openai/gpt-oss-20b',
         }),
       ]);
       geminiText = geminiResult.response.text();
