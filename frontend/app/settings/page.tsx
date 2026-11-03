@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { api, type Settings } from "@/lib/api";
-import { Save, RotateCcw, Radio, CheckCircle2, Copy, Shield, Activity } from "lucide-react";
+import { Save, RotateCcw, Radio, CheckCircle2, Copy } from "lucide-react";
 
 export default function SettingsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);

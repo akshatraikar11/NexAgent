@@ -4,6 +4,8 @@ import { prisma } from '../db/client.js';
 import { isDatabaseConnected } from '../db/client.js';
 import { authenticateJWT, AuthenticatedRequest } from '../middleware/auth.js';
 
+import { chromaKBClient } from '../chromadb/client.js';
+
 export const kbRouter = Router();
 
 const ManualKBEntrySchema = z.object({
@@ -48,6 +50,13 @@ kbRouter.post('/manual', authenticateJWT, async (req: AuthenticatedRequest, res:
         sourceTicketId: null,
       },
     });
+
+    // Ingest into vector client / fallback store for live semantic search matching
+    await chromaKBClient.ingestManualDocument(
+      embeddingId,
+      input.content,
+      input.confidenceAtIngestion
+    ).catch(() => {});
 
     // Audit log
     await prisma.auditLog.create({

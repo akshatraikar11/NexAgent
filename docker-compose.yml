@@ -17,7 +17,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your .env.docker file}
       POSTGRES_DB: ${POSTGRES_DB:-nexagent_db}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -52,6 +52,8 @@ services:
       dockerfile: Dockerfile
     container_name: nexagent-backend
     restart: unless-stopped
+    env_file:
+      - .env.docker
     ports:
       - "3001:3001"
     environment:

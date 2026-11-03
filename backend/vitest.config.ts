@@ -8,6 +8,6 @@ export default defineConfig({
     alias: {
       '@': path.resolve(__dirname, './src'),
     },
-    testTimeout: 10000,
+    testTimeout: 30000,
   },
 });

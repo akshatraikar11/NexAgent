@@ -2,7 +2,7 @@
 
 AI-powered IT operations automation platform that decides — per ticket, incident, CI failure, PR, and build — whether to resolve automatically or escalate to a human, using a four-signal learned policy called CCEP.
 
-> **Setup status:** Both builds verified clean. 109/109 tests passing across 23 test suites. PostgreSQL required before first run.
+> **Setup status:** Both builds verified clean. 115/115 tests passing across 24 test suites. PostgreSQL required before first run. Includes Enterprise Asynchronous Priority Queue & DLQ and Sandboxed Iframe Preview.
 
 ---
 
@@ -140,6 +140,23 @@ backend/src/orchestrator/runner.ts
   │
 SSE closes → browser polls GET /pipelines/:runId → renders result
 ```
+
+---
+
+## Enterprise System Design Implementations
+
+### 1. Asynchronous Priority Queue with Exponential Backoff & Dead Letter Queue (DLQ)
+- **Priority Enqueuing**: P0/P1 alerts (severity weight 1) preempt background ticket triaging (severity weight 4) under burst load.
+- **Exponential Backoff**: Jittered delay calculation `delay = baseDelay * 2^(attempt-1) + jitter` protects upstream Atlassian and GitHub APIs during rate limit cascades.
+- **Dead Letter Queue (DLQ)**: Jobs failing 3 consecutive attempts are automatically moved to DLQ with stack trace telemetry, enabling manual review and replay without data loss.
+
+### 2. XSS-Immune Sandboxed Iframe Preview Protocol
+- Hardened iframe container using HTML5 `sandbox="allow-scripts"` (strictly denies `allow-same-origin`, `allow-top-navigation`, `allow-modals`, and `allow-forms`).
+- Bidirectional `postMessage` communication protocol between Next.js parent and untrusted AI-generated DOM previews (`SANDBOX_READY`, `SANDBOX_RESIZE`, `SANDBOX_ACTION`).
+
+### 3. Hardened DevSecOps CI Workflow
+- Container filesystem and node vulnerability scanning via **Trivy** on every pull request and push to main.
+- Secret and private key scanning via **Gitleaks** to prevent credentials from leaking in pull request diffs.
 
 ---
 

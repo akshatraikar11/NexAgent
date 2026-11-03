@@ -285,16 +285,8 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
           commentResult,
           slackResult,
           liveHostTelemetry,
+          log: `✅ Posted diagnostic comment to Jira (${ctx.externalTicketId}) & updated Slack (#it-support)`,
         };
-        if (ctx.runId) {
-          sseManager.emitEvent(ctx.runId, {
-            runId: ctx.runId,
-            stepName: 'execute_or_escalate',
-            status: 'COMPLETED',
-            timestamp: new Date().toISOString(),
-            data: { log: `✅ Posted diagnostic comment to Jira (${ctx.externalTicketId}) & updated Slack (#it-support)` },
-          });
-        }
       } else {
         // Hold for human review & notify Slack escalation channel
         const slackResult = await slackConnector.postAlert(
@@ -302,16 +294,11 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
           'HIGH',
           `⚠️ Ticket ${ctx.externalTicketId} ESCALATED to human review (CCEP Score: ${ctx.ccepScore} >= Threshold: ${ctx.threshold})`
         );
-        ctx.stepResults['execute_or_escalate'] = { action: 'HUMAN_ESCALATION_HELD', slackResult };
-        if (ctx.runId) {
-          sseManager.emitEvent(ctx.runId, {
-            runId: ctx.runId,
-            stepName: 'execute_or_escalate',
-            status: 'COMPLETED',
-            timestamp: new Date().toISOString(),
-            data: { log: `🚨 Ticket ${ctx.externalTicketId} held for human review & dispatched to Slack (#it-escalations)` },
-          });
-        }
+        ctx.stepResults['execute_or_escalate'] = {
+          action: 'HUMAN_ESCALATION_HELD',
+          slackResult,
+          log: `🚨 Ticket ${ctx.externalTicketId} held for human review & dispatched to Slack (#it-escalations)`,
+        };
       }
 
       // Persist Decision entry in database

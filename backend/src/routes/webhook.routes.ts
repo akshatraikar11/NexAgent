@@ -25,11 +25,11 @@ async function triggerWebhookPipeline(
     data: {
       type: pipelineType,
       status: 'PENDING',
-      context: {
+      context: JSON.parse(JSON.stringify({
         ...params,
         pipelineType,
         source: 'INBOUND_WEBHOOK',
-      },
+      })),
     },
   });
 
@@ -258,18 +258,18 @@ webhookRouter.post('/simulate', async (req: Request, res: Response) => {
 
   if (provider === 'github') {
     const headers = { 'x-github-event': event || 'pull_request' };
-    const fakeReq = { headers, body: payload } as Request;
+    const fakeReq = { headers, body: payload } as unknown as Request;
     // Delegate to github handler
     return (webhookRouter.stack.find((s) => s.route?.path === '/github')?.route?.stack[0]?.handle as any)(fakeReq, res);
   }
 
   if (provider === 'sentry') {
-    const fakeReq = { headers: {}, body: payload } as Request;
+    const fakeReq = { headers: {}, body: payload } as unknown as Request;
     return (webhookRouter.stack.find((s) => s.route?.path === '/sentry')?.route?.stack[0]?.handle as any)(fakeReq, res);
   }
 
   if (provider === 'jira') {
-    const fakeReq = { headers: {}, body: payload } as Request;
+    const fakeReq = { headers: {}, body: payload } as unknown as Request;
     return (webhookRouter.stack.find((s) => s.route?.path === '/jira')?.route?.stack[0]?.handle as any)(fakeReq, res);
   }
 

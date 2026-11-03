@@ -49,6 +49,61 @@ export class ChromaKBClient {
           isOverridden: false,
         });
       }
+
+      // Sync existing non-overridden database KB entries into fallback store
+      try {
+        const dbEntries = await prisma.kBEntry.findMany({ where: { isOverridden: false } });
+        for (const entry of dbEntries) {
+          if (!this.fallbackStore.some((e) => e.id === entry.embeddingId)) {
+            this.fallbackStore.push({
+              id: entry.embeddingId,
+              ticketId: entry.sourceTicketId || 'MANUAL',
+              content: entry.content,
+              confidenceAtIngestion: entry.confidenceAtIngestion,
+              timesReused: entry.timesReused,
+              isOverridden: entry.isOverridden,
+            });
+          }
+        }
+      } catch {
+        // DB not connected yet or migration pending
+      }
+    }
+  }
+
+  /**
+   * Directly ingest a manually added knowledge document into ChromaDB / fallback store
+   */
+  public async ingestManualDocument(id: string, content: string, confidenceAtIngestion: number): Promise<void> {
+    if (!this.collection) {
+      await this.initialize();
+    }
+    if (this.isFallbackMode || !this.collection) {
+      this.fallbackStore.push({
+        id,
+        ticketId: 'MANUAL',
+        content,
+        confidenceAtIngestion,
+        timesReused: 0,
+        isOverridden: false,
+      });
+      return;
+    }
+    try {
+      await this.collection.add({
+        ids: [id],
+        documents: [content],
+        metadatas: [{ sourceTicketId: 'MANUAL', confidenceAtIngestion, timesReused: 0 }],
+      });
+    } catch {
+      this.fallbackStore.push({
+        id,
+        ticketId: 'MANUAL',
+        content,
+        confidenceAtIngestion,
+        timesReused: 0,
+        isOverridden: false,
+      });
     }
   }
 
@@ -64,14 +119,27 @@ export class ChromaKBClient {
       console.warn('[CHROMADB] Server unreachable, using local fallback vector store');
       logger.warn('[CHROMADB] Server unreachable, using local fallback vector store');
       
-      // Simple substring / keyword matching for fallback search
+      // Multi-keyword token overlap matching for fallback search
       const queryLower = queryText.toLowerCase();
+      const queryTokens = queryLower.split(/[\s,._\-:;/\\()]+/).filter((t) => t.length > 2);
+
       const matches = this.fallbackStore
         .filter((entry) => !entry.isOverridden)
         .map((entry) => {
-          let score = 0.5;
-          if (queryLower.includes('vpn') && entry.content.toLowerCase().includes('vpn')) score = 0.92;
-          if (queryLower.includes('billing') && entry.content.toLowerCase().includes('billing')) score = 0.88;
+          const contentLower = entry.content.toLowerCase();
+          let matchedTokens = 0;
+          for (const token of queryTokens) {
+            if (contentLower.includes(token)) {
+              matchedTokens++;
+            }
+          }
+
+          let score = 0.50;
+          if (matchedTokens > 0) {
+            const overlapRatio = matchedTokens / Math.max(1, queryTokens.length);
+            score = Math.min(0.96, Number((0.65 + overlapRatio * 0.30).toFixed(4)));
+          }
+
           return {
             id: entry.id,
             score,

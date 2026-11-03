@@ -66,6 +66,7 @@ export class GitHubMCPConnector {
           const run = await res.json() as {
             id: number; name: string; path: string; head_branch: string; head_sha: string;
             conclusion: string | null; status: string;
+            actor?: { login: string }; run_started_at?: string; updated_at?: string;
           };
           logger.info(`[MCP-GITHUB] Real HTTP: fetched CI run #${cleanId}`);
           return {
@@ -78,10 +79,11 @@ export class GitHubMCPConnector {
             failedTests: run.conclusion === 'failure' ? ['CI test failure'] : [],
             totalTests: 10,
             passedTests: run.conclusion === 'success' ? 10 : 9,
-            skippedTests: 0,
             errorLogs: `Execution status: ${run.conclusion ?? 'pending'}`,
             isFlaky: false,
-            duration: 30,
+            triggeredBy: run.actor?.login ?? 'github-actions',
+            startedAt: run.run_started_at ?? new Date().toISOString(),
+            completedAt: run.updated_at ?? null,
           };
         }
       } catch (err) {
@@ -182,7 +184,7 @@ export class GitHubMCPConnector {
         } catch (_) {}
 
         // Check CI status (defaults to 'success' if no CI configured)
-        let ciStatus = 'success';
+        let ciStatus: 'success' | 'failure' | 'pending' = 'success';
         try {
           const checkRes = await fetch(`https://api.github.com/repos/${this.ghRepo}/commits/${pr.head.sha}/check-runs`, {
             headers: this.ghHeaders(),
