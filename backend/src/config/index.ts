@@ -4,16 +4,76 @@ import { DEFAULT_CCEP_THRESHOLD } from '../ccep/constants.js';
 
 dotenv.config();
 
+export const INSECURE_DEFAULT_JWT = 'nexagent_super_secret_jwt_key_2026_ccep_eval';
+
+/**
+ * Validates environment configuration according to fail-closed security rules.
+ * Throws an Error with all collected failure messages if configuration is invalid.
+ *
+ * Rules:
+ * 1. JWT_SECRET must be set and at least 32 characters long.
+ * 2. JWT_SECRET must not match the known insecure default from the repository.
+ * 3. When NODE_ENV === 'production', MOCK_MODE must not be 'true'.
+ * 4. When MOCK_MODE !== 'true', GEMINI_API_KEY must be set and non-empty.
+ * 5. When NODE_ENV === 'production', GITHUB_WEBHOOK_SECRET, SENTRY_WEBHOOK_SECRET,
+ *    and JIRA_WEBHOOK_SECRET must all be set and non-empty.
+ */
+export function validateConfig(env: NodeJS.ProcessEnv = process.env): void {
+  const errors: string[] = [];
+  const nodeEnv = env.NODE_ENV || 'development';
+  const isProd = nodeEnv === 'production';
+  const isMock = env.MOCK_MODE === 'true';
+
+  // 1. JWT_SECRET checks (min 32 chars and not insecure default)
+  const jwtSecret = env.JWT_SECRET || '';
+  if (!jwtSecret) {
+    errors.push('JWT_SECRET is required');
+  } else if (jwtSecret.length < 32) {
+    errors.push(`JWT_SECRET must be at least 32 characters (received ${jwtSecret.length})`);
+  } else if (jwtSecret === INSECURE_DEFAULT_JWT) {
+    errors.push('JWT_SECRET cannot be the publicly-known insecure default from the repository');
+  }
+
+  // 2. Production + Mock mode check
+  if (isProd && isMock) {
+    errors.push('Cannot run in production with MOCK_MODE=true');
+  }
+
+  // 3. Live mode requires GEMINI_API_KEY
+  if (!isMock) {
+    const geminiKey = env.GEMINI_API_KEY;
+    if (!geminiKey || geminiKey.trim() === '' || geminiKey === 'mock_gemini_key') {
+      errors.push('GEMINI_API_KEY is required when MOCK_MODE is not true');
+    }
+  }
+
+  // 4. Production requires all three webhook secrets
+  if (isProd) {
+    if (!env.GITHUB_WEBHOOK_SECRET || env.GITHUB_WEBHOOK_SECRET.trim() === '') {
+      errors.push('GITHUB_WEBHOOK_SECRET is required in production');
+    }
+    if (!env.SENTRY_WEBHOOK_SECRET || env.SENTRY_WEBHOOK_SECRET.trim() === '') {
+      errors.push('SENTRY_WEBHOOK_SECRET is required in production');
+    }
+    if (!env.JIRA_WEBHOOK_SECRET || env.JIRA_WEBHOOK_SECRET.trim() === '') {
+      errors.push('JIRA_WEBHOOK_SECRET is required in production');
+    }
+  }
+
+  if (errors.length > 0) {
+    const err = new Error(`[CONFIG] Invalid configuration:\n  - ${errors.join('\n  - ')}`);
+    (err as any).errors = errors;
+    throw err;
+  }
+}
+
 export const config = {
   port: parseInt(process.env.PORT || '3001', 10),
   nodeEnv: process.env.NODE_ENV || 'development',
   databaseUrl: process.env.DATABASE_URL || '',
   jwtSecret: process.env.JWT_SECRET || '',
   ccepThreshold: parseFloat(process.env.CCEP_THRESHOLD || String(DEFAULT_CCEP_THRESHOLD)),
-  mockMode:
-    process.env.MOCK_MODE === 'true' ||
-    !process.env.GEMINI_API_KEY ||
-    process.env.GEMINI_API_KEY === 'mock_gemini_key',
+  mockMode: process.env.MOCK_MODE === 'true',
   fitWeightsSecret: process.env.FIT_WEIGHTS_SECRET || '',
   mcpJiraCmd: process.env.MCP_JIRA_CMD || '',
   mcpSlackCmd: process.env.MCP_SLACK_CMD || '',
