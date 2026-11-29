@@ -11,6 +11,7 @@ import { Router, Response } from 'express';
 import { prisma } from '../db/client.js';
 import { authenticateJWT, AuthenticatedRequest } from '../middleware/auth.js';
 import { CorrelateAlertSchema } from '../schemas/sla.schema.js';
+import { alertInvertedIndex, alertDSU } from '../utils/alert-indexer.js';
 
 export const correlationRouter = Router();
 
@@ -62,10 +63,22 @@ correlationRouter.post('/correlate', authenticateJWT, async (req: AuthenticatedR
       include: { members: true },
     });
 
-    // Score each group by keyword similarity
+    // Populate Inverted Index and DSU with active open groups
+    for (const group of openGroups) {
+      alertInvertedIndex.indexGroup(group.id, group.keywords);
+      alertDSU.find(group.id);
+    }
+
+    // Sub-linear candidate filtering via Inverted Index
+    const candidateIds = alertInvertedIndex.findCandidateGroupIds(keywords);
+    const candidateGroups = candidateIds.length > 0
+      ? openGroups.filter((g) => candidateIds.includes(g.id))
+      : openGroups;
+
+    // Score candidate groups by keyword similarity
     let bestGroup: (typeof openGroups)[0] | null = null;
     let bestScore = 0;
-    for (const group of openGroups) {
+    for (const group of candidateGroups) {
       const score = jaccardSimilarity(keywords, group.keywords);
       if (score > bestScore && score >= 0.2) { // threshold: ≥20% overlap
         bestScore = score;
@@ -74,6 +87,9 @@ correlationRouter.post('/correlate', authenticateJWT, async (req: AuthenticatedR
     }
 
     if (bestGroup) {
+      // Connect alert in Disjoint Set Union
+      alertDSU.union(bestGroup.id, alertId);
+
       // Add to existing group
       const updatedGroup = await prisma.alertGroup.update({
         where: { id: bestGroup.id },
@@ -85,6 +101,10 @@ correlationRouter.post('/correlate', authenticateJWT, async (req: AuthenticatedR
           updatedAt: new Date(),
         },
       });
+
+      // Update Inverted Index with new keywords
+      alertInvertedIndex.indexGroup(bestGroup.id, keywords);
+
       await prisma.alertGroupMember.create({
         data: { groupId: bestGroup.id, alertId, alertTitle, source },
       });
@@ -107,6 +127,11 @@ correlationRouter.post('/correlate', authenticateJWT, async (req: AuthenticatedR
           memberCount: 1,
         },
       });
+
+      // Index new group in Inverted Index and DSU
+      alertDSU.find(newGroup.id);
+      alertInvertedIndex.indexGroup(newGroup.id, keywords);
+
       await prisma.alertGroupMember.create({
         data: { groupId: newGroup.id, alertId, alertTitle, source },
       });
@@ -147,10 +172,12 @@ correlationRouter.get('/groups/:id', authenticateJWT, async (req: AuthenticatedR
 // PATCH /correlation/groups/:id/resolve
 correlationRouter.patch('/groups/:id/resolve', authenticateJWT, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
+    const groupId = String(req.params.id);
     const group = await prisma.alertGroup.update({
-      where: { id: String(req.params.id) },
+      where: { id: groupId },
       data: { status: 'RESOLVED', updatedAt: new Date() },
     });
+    alertInvertedIndex.removeGroup(groupId);
     res.json(group);
   } catch (err) { next(err); }
 });

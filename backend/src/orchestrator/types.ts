@@ -53,6 +53,7 @@ export interface Step {
   tool: string;
   action: string;
   maxRetries?: number; // Default: 3
+  dependsOn?: string[]; // Optional step dependencies for DAG topological execution
   execute: (ctx: PipelineContext) => Promise<PipelineContext>;
 }
 
