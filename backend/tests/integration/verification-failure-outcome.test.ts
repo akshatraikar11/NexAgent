@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock child_process so host remediation verification fails
 vi.mock('child_process', () => ({
@@ -41,8 +41,19 @@ import { prisma, isDatabaseConnected } from '../../src/db/client.js';
 import { makeTestCtx } from '../helpers/pipeline-context.js';
 
 describe('Verification Failure Interception — AUTO_RESOLVE_FAILED_VERIFICATION Outcome', () => {
+  const originalMode = process.env.EXECUTION_MODE;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    process.env.EXECUTION_MODE = 'auto';
+  });
+
+  afterEach(() => {
+    if (originalMode !== undefined) {
+      process.env.EXECUTION_MODE = originalMode;
+    } else {
+      delete process.env.EXECUTION_MODE;
+    }
   });
 
   it('intercepts failed host verification, sets AUTO_RESOLVE_FAILED_VERIFICATION and escalates', async () => {
