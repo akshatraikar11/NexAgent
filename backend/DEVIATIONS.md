@@ -216,3 +216,17 @@ This phase resolved all critical/high security audit findings, plugged connector
   - **Development / Demo Mode:** When `MOCK_MODE=true` or service API tokens are unset, connectors automatically fall back to deterministic typed fixtures with structured logging.
   - **Staging / Production Mode:** Setting `MOCK_MODE=false` and providing valid credentials (`GEMINI_API_KEY`, `GROQ_API_KEY`, `JIRA_API_TOKEN`, `SLACK_BOT_TOKEN`, `GITHUB_TOKEN`, `PAGERDUTY_TOKEN`, `SENTRY_AUTH_TOKEN`) switches all pipeline steps to live network execution.
 
+---
+
+## Hardening & Architecture Extensions (Tasks 0 to 8)
+
+| Extension | Configuration & Env | Architecture Rationale / Mitigation |
+| :--- | :--- | :--- |
+| **Inbound Webhook Verification** | `GITHUB_WEBHOOK_SECRET`, `SENTRY_WEBHOOK_SECRET`, `JIRA_WEBHOOK_SECRET` | HMAC-SHA256 signature verification via `crypto.timingSafeEqual`. Fails closed (HTTP 503) when secret is unset in production or live mode. In demo/mock mode, allows bypass with single warning. |
+| **MergeGate Safety Gate** | `MERGEGATE_MODE=recommend\|auto`, `MERGEGATE_PROTECTED_BRANCHES` | In `recommend` mode, CCEP posts decisions to PR/Slack with `wouldAutoMerge: true` but never merges. Target branches `main`/`master` protected by default when `MOCK_MODE=false`. Fail-closed TOCTOU freshness check. |
+| **Host Remediation Executor** | `REMEDIATION_EXECUTOR=mock\|local\|agent` | `RemediationExecutor` interface decouples pipelines from shell execution. `MockExecutor` provides deterministic fixtures. `LocalServerExecutor` restricts commands to allowlisted actions without ticket text interpolation. `AgentExecutor` stub specifies mTLS MDM/workstation daemon contract. |
+| **Queue Durability & Webhook Dedup** | PostgreSQL `QueueJob` & `ProcessedWebhookDelivery` | Min-heap in-memory scheduler backed by PostgreSQL persistence. Startup reloads `PENDING`/`RUNNING` jobs. All DB calls guarded by `isDatabaseConnected()` with silent in-memory fallback if DB is unreachable. |
+| **Stateless SSE Tokens** | `JWT_SECRET` | In-memory token map replaced with stateless 60s JWT carrying `runId` and `type:'sse'` claims. Rejects cross-run token re-use (run A token rejected for run B). |
+| **Shadow Execution Mode** | `EXECUTION_MODE=shadow\|assist\|auto` | In `shadow` mode, full CCEP pipeline evaluates and records `shadowOutcome` on Decision, but bypasses all external connector side effects. Dashboard card surfaces historical agreement rate. |
+
+
