@@ -22,6 +22,7 @@ import { webhookRouter } from './routes/webhook.routes.js';
 import { initLangfuseTracing } from './observability/langfuse.js';
 import { config } from './config/index.js';
 import { isDatabaseConnected } from './db/client.js';
+import { bootstrapQueueWorkers } from './orchestrator/queue/bootstrap.js';
 
 // Initialize observability once per process
 initLangfuseTracing();
@@ -37,6 +38,7 @@ const webhookLimiter = rateLimit({
 
 export function createApp(): Express {
   const app = express();
+  bootstrapQueueWorkers();
 
   app.use(helmet());
 

@@ -10,14 +10,12 @@ import { config } from '../config/index.js';
 import { DEFAULT_CCEP_THRESHOLD, MERGEGATE_THRESHOLD } from '../ccep/constants.js';
 import { pipelineQueue } from '../orchestrator/queue/pipeline-queue.service.js';
 import { getPipelinePriority } from '../orchestrator/queue/priorities.js';
+import { bootstrapQueueWorkers } from '../orchestrator/queue/bootstrap.js';
 
 export const pipelineRouter = Router();
 
-// Register asynchronous worker processor on the enterprise Priority Queue
-pipelineQueue.registerWorker(async (job) => {
-  const steps = getPipelineSteps(job.pipelineType as PipelineType);
-  await runPipeline(steps, job.data);
-});
+// Ensure asynchronous worker processor is registered on the enterprise Priority Queue
+bootstrapQueueWorkers();
 
 // Fix #12 Medium — rate limit pipeline execution to prevent LLM cost exhaustion
 // Each user limited to 30 pipeline runs per 10 minutes
