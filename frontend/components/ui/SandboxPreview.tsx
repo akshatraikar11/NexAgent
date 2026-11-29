@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ShieldCheck, AlertCircle, RefreshCw } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 
 interface SandboxPreviewProps {
   title?: string;
@@ -105,7 +105,7 @@ export const SandboxPreview: React.FC<SandboxPreviewProps> = ({
           <ShieldCheck className="w-4 h-4 text-emerald-400" />
           <span className="text-xs font-semibold text-slate-200">{title}</span>
           <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-            Isolated Sandbox
+            {isReady ? "Sandbox Ready" : "Initializing"}
           </span>
         </div>
         <div className="flex items-center gap-1.5 text-slate-500">
