@@ -60,6 +60,7 @@ docs/scratch/
 docs/audit/*
 !docs/audit/baseline.md
 !docs/audit/final-baseline.md
+!docs/audit/DEMO_RUNBOOK.md
 
 
 

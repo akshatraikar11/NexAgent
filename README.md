@@ -397,6 +397,9 @@ npm run demo:feedback
 ```powershell
 cd backend && npm test
 # → 195/195 passing (34 test files, 100% green)
+
+# Full pre-demo verification (typecheck + full test suite + 11-scenario demo)
+cd backend && npm run verify
 # Unit: CCEP scorer (incl. NaN guards), guardrails, orchestrator, SLA/correlation,
 #       agency severity, signals (smoothing & decay), host-remediation failure paths,
 #       threshold consistency, demo-policy flag, CCEP formula, MergeGate SHA pinning,
