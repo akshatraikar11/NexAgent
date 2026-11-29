@@ -59,6 +59,7 @@ docker-compose.override.yml
 docs/scratch/
 docs/audit/*
 !docs/audit/baseline.md
+!docs/audit/final-baseline.md
 
 
 
