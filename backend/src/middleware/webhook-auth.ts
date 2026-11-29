@@ -126,7 +126,11 @@ export function requireJiraWebhook(req: Request, res: Response, next: NextFuncti
 
   const header = req.headers['x-jira-webhook-secret'] ?? req.headers['x-webhook-secret'];
   const headerValue = Array.isArray(header) ? header[0] : header;
-  const queryValue = typeof req.query.secret === 'string' ? req.query.secret : undefined;
+  const allowQuerySecret =
+    process.env.NODE_ENV !== 'production' &&
+    process.env.JIRA_WEBHOOK_ALLOW_QUERY_SECRET === 'true';
+  const queryValue =
+    allowQuerySecret && typeof req.query.secret === 'string' ? req.query.secret : undefined;
   const provided = headerValue || queryValue;
 
   if (!provided) {
