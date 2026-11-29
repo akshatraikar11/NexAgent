@@ -17,6 +17,7 @@ export const INSECURE_DEFAULT_JWT = 'nexagent_super_secret_jwt_key_2026_ccep_eva
  * 4. When MOCK_MODE !== 'true', GEMINI_API_KEY must be set and non-empty.
  * 5. When NODE_ENV === 'production', GITHUB_WEBHOOK_SECRET, SENTRY_WEBHOOK_SECRET,
  *    and JIRA_WEBHOOK_SECRET must all be set and non-empty.
+ * 6. If EXECUTION_MODE is set, it must be 'shadow' or 'auto'.
  */
 export function validateConfig(env: NodeJS.ProcessEnv = process.env): void {
   const errors: string[] = [];
@@ -58,6 +59,12 @@ export function validateConfig(env: NodeJS.ProcessEnv = process.env): void {
     if (!env.JIRA_WEBHOOK_SECRET || env.JIRA_WEBHOOK_SECRET.trim() === '') {
       errors.push('JIRA_WEBHOOK_SECRET is required in production');
     }
+  }
+
+  // 5. EXECUTION_MODE must be 'shadow' or 'auto' if provided
+  const rawExecutionMode = (env.EXECUTION_MODE || '').trim().toLowerCase();
+  if (rawExecutionMode !== '' && rawExecutionMode !== 'shadow' && rawExecutionMode !== 'auto') {
+    errors.push(`EXECUTION_MODE must be 'shadow' or 'auto' (received '${env.EXECUTION_MODE}')`);
   }
 
   if (errors.length > 0) {

@@ -227,6 +227,6 @@ This phase resolved all critical/high security audit findings, plugged connector
 | **Host Remediation Executor** | `REMEDIATION_EXECUTOR=mock\|local\|agent` | `RemediationExecutor` interface decouples pipelines from shell execution. `MockExecutor` provides deterministic fixtures. `LocalServerExecutor` restricts commands to allowlisted actions without ticket text interpolation. `AgentExecutor` stub specifies mTLS MDM/workstation daemon contract. |
 | **Queue Durability & Webhook Dedup** | PostgreSQL `QueueJob` & `ProcessedWebhookDelivery` | Min-heap in-memory scheduler backed by PostgreSQL persistence. Startup reloads `PENDING`/`RUNNING` jobs. All DB calls guarded by `isDatabaseConnected()` with silent in-memory fallback if DB is unreachable. |
 | **Stateless SSE Tokens** | `JWT_SECRET` | In-memory token map replaced with stateless 60s JWT carrying `runId` and `type:'sse'` claims. Rejects cross-run token re-use (run A token rejected for run B). |
-| **Shadow Execution Mode** | `EXECUTION_MODE=shadow\|assist\|auto` | In `shadow` mode, full CCEP pipeline evaluates and records `shadowOutcome` on Decision, but bypasses all external connector side effects. Dashboard card surfaces historical agreement rate. |
+| **Shadow Execution Mode** | `EXECUTION_MODE=shadow\|auto` | In `shadow` mode, full CCEP pipeline evaluates and records `shadowOutcome` on Decision, but bypasses all external connector side effects. Dashboard card surfaces historical agreement rate. Human-approval ("assist") execution is future work. |
 
 

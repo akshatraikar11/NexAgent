@@ -37,11 +37,26 @@ describe('Task 8: Shadow Execution Mode & Agreement Rate Telemetry', () => {
       process.env.EXECUTION_MODE = 'shadow';
       expect(getExecutionMode(process.env)).toBe('shadow');
 
-      process.env.EXECUTION_MODE = 'assist';
-      expect(getExecutionMode(process.env)).toBe('assist');
-
       process.env.EXECUTION_MODE = 'auto';
       expect(getExecutionMode(process.env)).toBe('auto');
+    });
+
+    it('rejects assist and unknown EXECUTION_MODE outside test env, and falls back to default in test env', () => {
+      expect(() =>
+        getExecutionMode({ NODE_ENV: 'development', MOCK_MODE: 'true', EXECUTION_MODE: 'assist' })
+      ).toThrow(/Invalid EXECUTION_MODE/);
+
+      expect(() =>
+        getExecutionMode({ NODE_ENV: 'production', MOCK_MODE: 'false', EXECUTION_MODE: 'invalid' })
+      ).toThrow(/Invalid EXECUTION_MODE/);
+
+      expect(
+        getExecutionMode({ NODE_ENV: 'test', MOCK_MODE: 'true', EXECUTION_MODE: 'assist' })
+      ).toBe('auto');
+
+      expect(
+        getExecutionMode({ NODE_ENV: 'test', MOCK_MODE: 'false', EXECUTION_MODE: 'assist' })
+      ).toBe('shadow');
     });
   });
 

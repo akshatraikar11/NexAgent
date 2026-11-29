@@ -128,5 +128,45 @@ describe('Config Validation — Fail-Closed Rules', () => {
       });
     }).not.toThrow();
   });
+
+  it('rejects unimplemented or invalid EXECUTION_MODE values (including assist)', () => {
+    expect(() => {
+      validateConfig({
+        NODE_ENV: 'development',
+        MOCK_MODE: 'true',
+        JWT_SECRET: validSecret32,
+        EXECUTION_MODE: 'assist',
+      });
+    }).toThrow(/EXECUTION_MODE must be 'shadow' or 'auto'/);
+
+    expect(() => {
+      validateConfig({
+        NODE_ENV: 'development',
+        MOCK_MODE: 'true',
+        JWT_SECRET: validSecret32,
+        EXECUTION_MODE: 'invalid_mode',
+      });
+    }).toThrow(/EXECUTION_MODE must be 'shadow' or 'auto'/);
+  });
+
+  it('accepts shadow and auto EXECUTION_MODE values', () => {
+    expect(() => {
+      validateConfig({
+        NODE_ENV: 'development',
+        MOCK_MODE: 'true',
+        JWT_SECRET: validSecret32,
+        EXECUTION_MODE: 'shadow',
+      });
+    }).not.toThrow();
+
+    expect(() => {
+      validateConfig({
+        NODE_ENV: 'development',
+        MOCK_MODE: 'true',
+        JWT_SECRET: validSecret32,
+        EXECUTION_MODE: 'auto',
+      });
+    }).not.toThrow();
+  });
 });
 
