@@ -1,11 +1,12 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { app } from '../../src/app.js';
+import { createApp } from '../../src/app.js';
 import { config } from '../../src/config/index.js';
 import { prisma } from '../../src/db/client.js';
 
 describe('HTTP Route Integration: Stretch Pipelines via POST /pipelines/run', () => {
+  const app = createApp();
   const testUserId = `test-http-user-${Date.now()}`;
   const authToken = jwt.sign(
     { userId: testUserId, email: 'operator@nexagent.test', role: 'ADMIN' },

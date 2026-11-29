@@ -6,8 +6,16 @@ import { PipelineContext } from '../orchestrator/types.js';
 import { config } from '../config/index.js';
 import { MERGEGATE_THRESHOLD } from '../ccep/constants.js';
 import { logger } from '../utils/logger.js';
+import { authenticateJWT, requireRole } from '../middleware/auth.js';
+import {
+  requireGithubWebhook,
+  requireJiraWebhook,
+  requireSentryWebhook,
+} from '../middleware/webhook-auth.js';
 
 export const webhookRouter = Router();
+
+type WebhookHandlerResult = { status: number; body: Record<string, unknown> };
 
 async function triggerWebhookPipeline(
   pipelineType: 'MERGEGATE' | 'CI_TRIAGE' | 'BUILD_DEPLOY' | 'INCIDENT_RESPONSE' | 'TICKET_TRIAGE',
@@ -71,9 +79,170 @@ async function triggerWebhookPipeline(
   return pipelineRun;
 }
 
-/**
- * GET /webhooks — Info and status of inbound listeners
- */
+export async function handleGithubEvent(
+  event: string | undefined,
+  payload: Record<string, unknown>
+): Promise<WebhookHandlerResult> {
+  logger.info(`[WEBHOOK-GITHUB] Received event: ${event}`);
+
+  if (event === 'ping') {
+    return { status: 200, body: { status: 'ok', message: 'GitHub webhook verified by NexAgent' } };
+  }
+
+  if (event === 'pull_request') {
+    const action = payload.action as string | undefined;
+    const pr = payload.pull_request as Record<string, unknown> | undefined;
+
+    if (['opened', 'synchronize', 'reopened'].includes(action || '') && pr) {
+      const prNumber = pr.number as number;
+      const head = pr.head as Record<string, unknown> | undefined;
+      const base = pr.base as Record<string, unknown> | undefined;
+      const user = pr.user as Record<string, unknown> | undefined;
+      logger.info(`[WEBHOOK-GITHUB] Triggering MergeGate for PR #${prNumber}: "${pr.title}"`);
+      const run = await triggerWebhookPipeline('MERGEGATE', {
+        externalTicketId: String(prNumber),
+        ticketTitle: String(pr.title ?? `PR #${prNumber}`),
+        ticketDescription: String(pr.body || `Pull Request #${prNumber} from branch ${head?.ref}`),
+        actionType: 'merge_pr',
+        metadata: {
+          prNumber,
+          branch: head?.ref,
+          baseBranch: base?.ref,
+          author: user?.login,
+          url: pr.html_url,
+          headSha: head?.sha,
+        },
+      });
+
+      return {
+        status: 202,
+        body: {
+          accepted: true,
+          pipeline: 'MERGEGATE',
+          action: 'AUTO_TRIAGE_QUEUED',
+          runId: run.id,
+          prNumber,
+        },
+      };
+    }
+  }
+
+  if (event === 'workflow_run') {
+    const run = payload.workflow_run as Record<string, unknown> | undefined;
+    if (run && run.conclusion === 'failure') {
+      const name = String(run.name ?? '');
+      const path = String(run.path ?? '');
+      const isDeploy = name.toLowerCase().includes('deploy') || path.toLowerCase().includes('deploy');
+      const pipelineType = isDeploy ? 'BUILD_DEPLOY' : 'CI_TRIAGE';
+
+      logger.info(`[WEBHOOK-GITHUB] Triggering ${pipelineType} for failed run #${run.id} (${run.name})`);
+      const pipelineRun = await triggerWebhookPipeline(pipelineType, {
+        externalTicketId: String(run.id),
+        ticketTitle: `${run.name} Failure on ${run.head_branch}`,
+        ticketDescription: `GitHub Actions run #${run.id} failed on commit ${String(run.head_sha ?? '').slice(0, 7)}`,
+        actionType: 'status_change',
+        metadata: {
+          runId: run.id,
+          ciRunId: String(run.id),
+          branch: run.head_branch,
+          workflowName: run.name,
+          event: run.event,
+        },
+      });
+
+      return {
+        status: 202,
+        body: {
+          accepted: true,
+          pipeline: pipelineType,
+          action: 'FAILURE_TRIAGE_QUEUED',
+          runId: pipelineRun.id,
+          workflowRunId: run.id,
+        },
+      };
+    }
+  }
+
+  return {
+    status: 200,
+    body: { status: 'ignored', reason: `Unhandled event ${event}/${payload.action}` },
+  };
+}
+
+export async function handleSentryEvent(payload: Record<string, unknown>): Promise<WebhookHandlerResult> {
+  const data = payload.data as Record<string, unknown> | undefined;
+  const issue = (data?.issue || payload.issue || payload) as Record<string, unknown>;
+  const title = String(issue.title || payload.message || 'Sentry Production Alert');
+  const alertId = String(issue.id || payload.id || `SENTRY-${Date.now()}`);
+  const metadata = issue.metadata as Record<string, unknown> | undefined;
+  const description = String(
+    issue.culprit || metadata?.value || payload.description || 'Production exception detected via Sentry Webhook'
+  );
+
+  logger.info(`[WEBHOOK-SENTRY] Triggering Incident Response for ${alertId}: "${title}"`);
+  const pipelineRun = await triggerWebhookPipeline('INCIDENT_RESPONSE', {
+    alertId,
+    ticketTitle: title,
+    ticketDescription: description,
+    actionType: 'prod_deploy',
+    metadata: {
+      sentryIssueId: alertId,
+      sentryRaw: payload,
+    },
+  });
+
+  return {
+    status: 202,
+    body: {
+      accepted: true,
+      pipeline: 'INCIDENT_RESPONSE',
+      action: 'INCIDENT_COMMANDER_QUEUED',
+      runId: pipelineRun.id,
+      alertId,
+    },
+  };
+}
+
+export async function handleJiraEvent(payload: Record<string, unknown>): Promise<WebhookHandlerResult> {
+  const issue = payload.issue as Record<string, unknown> | undefined;
+
+  if (issue && issue.key) {
+    const fields = (issue.fields || {}) as Record<string, unknown>;
+    const summary = String(fields.summary || 'Jira Helpdesk Issue');
+    const description = typeof fields.description === 'string'
+      ? fields.description
+      : 'Issue reported in Jira Cloud';
+    const priority = fields.priority as Record<string, unknown> | undefined;
+    const issueType = fields.issuetype as Record<string, unknown> | undefined;
+
+    logger.info(`[WEBHOOK-JIRA] Triggering Ticket Triage for ${issue.key}: "${summary}"`);
+    const pipelineRun = await triggerWebhookPipeline('TICKET_TRIAGE', {
+      externalTicketId: String(issue.key),
+      ticketTitle: summary,
+      ticketDescription: description,
+      actionType: 'jira_comment',
+      metadata: {
+        jiraKey: issue.key,
+        priority: priority?.name,
+        issueType: issueType?.name,
+      },
+    });
+
+    return {
+      status: 202,
+      body: {
+        accepted: true,
+        pipeline: 'TICKET_TRIAGE',
+        action: 'IT_TRIAGE_QUEUED',
+        runId: pipelineRun.id,
+        issueKey: issue.key,
+      },
+    };
+  }
+
+  return { status: 200, body: { status: 'ignored', reason: 'No issue object in payload' } };
+}
+
 webhookRouter.get('/', (_req: Request, res: Response) => {
   res.json({
     status: 'ACTIVE',
@@ -98,179 +267,50 @@ webhookRouter.get('/', (_req: Request, res: Response) => {
   });
 });
 
-/**
- * POST /webhooks/github — Inbound GitHub Webhook Handler
- */
-webhookRouter.post('/github', async (req: Request, res: Response) => {
-  const event = req.headers['x-github-event'] as string;
-  const payload = req.body;
+webhookRouter.post('/github', requireGithubWebhook, async (req: Request, res: Response) => {
+  const result = await handleGithubEvent(req.headers['x-github-event'] as string | undefined, req.body);
+  res.status(result.status).json(result.body);
+});
 
-  logger.info(`[WEBHOOK-GITHUB] Received event: ${event}`);
+webhookRouter.post('/sentry', requireSentryWebhook, async (req: Request, res: Response) => {
+  const result = await handleSentryEvent(req.body);
+  res.status(result.status).json(result.body);
+});
 
-  if (event === 'ping') {
-    res.json({ status: 'ok', message: 'GitHub webhook verified by NexAgent' });
+webhookRouter.post('/jira', requireJiraWebhook, async (req: Request, res: Response) => {
+  const result = await handleJiraEvent(req.body);
+  res.status(result.status).json(result.body);
+});
+
+webhookRouter.post('/simulate', authenticateJWT, requireRole('ADMIN'), async (req: Request, res: Response) => {
+  if (process.env.NODE_ENV === 'production') {
+    res.status(404).json({ error: 'NOT_FOUND', message: 'Not found' });
     return;
   }
 
-  // ── Pull Request Event (Auto-trigger MergeGate) ──────────────────────────
-  if (event === 'pull_request') {
-    const action = payload.action;
-    const pr = payload.pull_request;
-
-    if (['opened', 'synchronize', 'reopened'].includes(action) && pr) {
-      logger.info(`[WEBHOOK-GITHUB] Triggering MergeGate for PR #${pr.number}: "${pr.title}"`);
-      const run = await triggerWebhookPipeline('MERGEGATE', {
-        externalTicketId: String(pr.number),
-        ticketTitle: pr.title,
-        ticketDescription: pr.body || `Pull Request #${pr.number} from branch ${pr.head?.ref}`,
-        actionType: 'merge_pr',
-        metadata: {
-          prNumber: pr.number,
-          branch: pr.head?.ref,
-          baseBranch: pr.base?.ref,
-          author: pr.user?.login,
-          url: pr.html_url,
-        },
-      });
-
-      res.status(202).json({
-        accepted: true,
-        pipeline: 'MERGEGATE',
-        action: 'AUTO_TRIAGE_QUEUED',
-        runId: run.id,
-        prNumber: pr.number,
-      });
-      return;
-    }
-  }
-
-  // ── Workflow Run Event (Auto-trigger CI Triage or Build Deploy) ──────────
-  if (event === 'workflow_run') {
-    const run = payload.workflow_run;
-    if (run && run.conclusion === 'failure') {
-      const isDeploy = run.name?.toLowerCase().includes('deploy') || run.path?.toLowerCase().includes('deploy');
-      const pipelineType = isDeploy ? 'BUILD_DEPLOY' : 'CI_TRIAGE';
-
-      logger.info(`[WEBHOOK-GITHUB] Triggering ${pipelineType} for failed run #${run.id} (${run.name})`);
-      const pipelineRun = await triggerWebhookPipeline(pipelineType, {
-        externalTicketId: String(run.id),
-        ticketTitle: `${run.name} Failure on ${run.head_branch}`,
-        ticketDescription: `GitHub Actions run #${run.id} failed on commit ${run.head_sha?.slice(0, 7)}`,
-        actionType: 'status_change',
-        metadata: {
-          runId: run.id,
-          ciRunId: String(run.id),
-          branch: run.head_branch,
-          workflowName: run.name,
-          event: run.event,
-        },
-      });
-
-      res.status(202).json({
-        accepted: true,
-        pipeline: pipelineType,
-        action: 'FAILURE_TRIAGE_QUEUED',
-        runId: pipelineRun.id,
-        workflowRunId: run.id,
-      });
-      return;
-    }
-  }
-
-  res.status(200).json({ status: 'ignored', reason: `Unhandled event ${event}/${payload.action}` });
-});
-
-/**
- * POST /webhooks/sentry — Inbound Sentry Webhook Handler
- */
-webhookRouter.post('/sentry', async (req: Request, res: Response) => {
-  const payload = req.body;
-  const issue = payload.data?.issue || payload.issue || payload;
-  const title = issue.title || payload.message || 'Sentry Production Alert';
-  const alertId = String(issue.id || payload.id || `SENTRY-${Date.now()}`);
-  const description = issue.culprit || issue.metadata?.value || payload.description || 'Production exception detected via Sentry Webhook';
-
-  logger.info(`[WEBHOOK-SENTRY] Triggering Incident Response for ${alertId}: "${title}"`);
-  const pipelineRun = await triggerWebhookPipeline('INCIDENT_RESPONSE', {
-    alertId,
-    ticketTitle: title,
-    ticketDescription: description,
-    actionType: 'prod_deploy',
-    metadata: {
-      sentryIssueId: alertId,
-      sentryRaw: payload,
-    },
-  });
-
-  res.status(202).json({
-    accepted: true,
-    pipeline: 'INCIDENT_RESPONSE',
-    action: 'INCIDENT_COMMANDER_QUEUED',
-    runId: pipelineRun.id,
-    alertId,
-  });
-});
-
-/**
- * POST /webhooks/jira — Inbound Jira Webhook Handler
- */
-webhookRouter.post('/jira', async (req: Request, res: Response) => {
-  const payload = req.body;
-  const issue = payload.issue;
-
-  if (issue && issue.key) {
-    const summary = issue.fields?.summary || 'Jira Helpdesk Issue';
-    const description = typeof issue.fields?.description === 'string'
-      ? issue.fields.description
-      : 'Issue reported in Jira Cloud';
-
-    logger.info(`[WEBHOOK-JIRA] Triggering Ticket Triage for ${issue.key}: "${summary}"`);
-    const pipelineRun = await triggerWebhookPipeline('TICKET_TRIAGE', {
-      externalTicketId: issue.key,
-      ticketTitle: summary,
-      ticketDescription: description,
-      actionType: 'jira_comment',
-      metadata: {
-        jiraKey: issue.key,
-        priority: issue.fields?.priority?.name,
-        issueType: issue.fields?.issuetype?.name,
-      },
-    });
-
-    res.status(202).json({
-      accepted: true,
-      pipeline: 'TICKET_TRIAGE',
-      action: 'IT_TRIAGE_QUEUED',
-      runId: pipelineRun.id,
-      issueKey: issue.key,
-    });
-    return;
-  }
-
-  res.status(200).json({ status: 'ignored', reason: 'No issue object in payload' });
-});
-
-/**
- * POST /webhooks/simulate — Testing endpoint to simulate inbound webhooks from dev console
- */
-webhookRouter.post('/simulate', async (req: Request, res: Response) => {
-  const { provider, event, payload } = req.body;
+  const { provider, event, payload } = req.body as {
+    provider?: string;
+    event?: string;
+    payload?: Record<string, unknown>;
+  };
+  const body = payload ?? {};
 
   if (provider === 'github') {
-    const headers = { 'x-github-event': event || 'pull_request' };
-    const fakeReq = { headers, body: payload } as unknown as Request;
-    // Delegate to github handler
-    return (webhookRouter.stack.find((s) => s.route?.path === '/github')?.route?.stack[0]?.handle as any)(fakeReq, res);
+    const result = await handleGithubEvent(event || 'pull_request', body);
+    res.status(result.status).json(result.body);
+    return;
   }
 
   if (provider === 'sentry') {
-    const fakeReq = { headers: {}, body: payload } as unknown as Request;
-    return (webhookRouter.stack.find((s) => s.route?.path === '/sentry')?.route?.stack[0]?.handle as any)(fakeReq, res);
+    const result = await handleSentryEvent(body);
+    res.status(result.status).json(result.body);
+    return;
   }
 
   if (provider === 'jira') {
-    const fakeReq = { headers: {}, body: payload } as unknown as Request;
-    return (webhookRouter.stack.find((s) => s.route?.path === '/jira')?.route?.stack[0]?.handle as any)(fakeReq, res);
+    const result = await handleJiraEvent(body);
+    res.status(result.status).json(result.body);
+    return;
   }
 
   res.status(400).json({ error: 'INVALID_PROVIDER', message: 'Supported providers: github, sentry, jira' });
