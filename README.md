@@ -2,7 +2,7 @@
 
 AI-powered IT operations automation platform that decides — per ticket, incident, CI failure, PR, and build — whether to resolve automatically or escalate to a human, using a four-signal learned policy called CCEP.
 
-> **Setup status:** Both builds verified clean. 115/115 tests passing across 24 test suites. PostgreSQL required before first run. Includes Enterprise Asynchronous Priority Queue & DLQ and Sandboxed Iframe Preview.
+> **Setup status:** Both builds verified clean. 195/195 tests passing across 34 test files. PostgreSQL required before first run. Includes Enterprise Asynchronous Priority Queue & DLQ and Sandboxed Iframe Preview.
 
 ---
 
@@ -299,30 +299,61 @@ deterministic and fast.
 
 ---
 
+## Configuration
+
+Environment variables (see [backend/.env.example](backend/.env.example) and [.env.docker.example](.env.docker.example)). Notice that safety-critical defaults differ depending on whether `MOCK_MODE=true` (local/demo mode) or `MOCK_MODE=false` / unset (live mode):
+
+| Variable | Allowed Values | Default (`MOCK_MODE=true`) | Default (`MOCK_MODE=false` / unset) | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `MOCK_MODE` | `true` \| `false` | `true` (in `backend/.env.example`) | unset / `false` (in `.env.docker.example`) | Mock connectors & mock LLM when `true`. Forbidden when `NODE_ENV=production`. |
+| `MERGEGATE_MODE` | `recommend` \| `auto` | `auto` | `recommend` | In `recommend`, PRs are evaluated and commented on without calling GitHub merge. In `NODE_ENV=production` without `MOCK_MODE=true`, defaults to `recommend` unless explicitly set. |
+| `EXECUTION_MODE` | `shadow` \| `auto` | `auto` | `shadow` | In `shadow`, CCEP evaluates and records `shadowOutcome` without external side effects. Unimplemented `assist` and any other value are rejected by `validateConfig` (and throw outside `NODE_ENV=test`). |
+| `GITHUB_WEBHOOK_SECRET` | string | optional (unsigned allowed unless `NODE_ENV=production`) | unset (HTTP 503 if unset; required in `production`) | HMAC-SHA256 secret verifying `X-Hub-Signature-256`. |
+| `SENTRY_WEBHOOK_SECRET` | string | optional (unsigned allowed unless `NODE_ENV=production`) | unset (HTTP 503 if unset; required in `production`) | HMAC-SHA256 secret verifying `sentry-hook-signature`. |
+| `JIRA_WEBHOOK_SECRET` | string | optional (unsigned allowed unless `NODE_ENV=production`) | unset (HTTP 503 if unset; required in `production`) | Shared secret verified against `x-jira-webhook-secret` header by default. |
+| `JIRA_WEBHOOK_ALLOW_QUERY_SECRET` | `true` \| `false` | unset (`false`) | unset (`false`) | Enables `?secret=` fallback **only** when `'true'` in non-production. Never accepted when `NODE_ENV=production`. |
+| `MERGEGATE_PROTECTED_BRANCHES` | comma-separated branch names/prefixes | `release,production,hotfix` | `release,production,hotfix,main,master` | Setting this variable overrides the full protected target branch list. |
+| `FIT_WEIGHTS_SECRET` | string | unset (`""`) | unset (`""`) | Shared `X-Fit-Weights-Secret` header protecting `POST /settings/record-fitted-weights` (`fit_weights.py` falls back to `nexagent_fit_weights_internal` if unset locally). |
+| `ALLOWED_ORIGIN` | comma-separated origins | `http://localhost:3000,http://localhost:3001` | `http://localhost:3000,http://localhost:3001` | CORS allowed origins with `credentials: true`. |
+| `CCEP_THRESHOLD` | positive finite float `(0, 1]` | `0.32` | `0.32` | Default matches `DEFAULT_CCEP_THRESHOLD` in `backend/src/ccep/constants.ts`. |
+
+---
+
+## Security Model
+
+- **Inbound Webhook Verification & Secret Hygiene:** GitHub (`X-Hub-Signature-256`) and Sentry (`sentry-hook-signature`) webhooks use constant-time HMAC-SHA256 verification (`crypto.timingSafeEqual`) over raw request bodies. Jira webhooks verify `x-jira-webhook-secret` by default; `?secret=` query parameters are rejected unless `JIRA_WEBHOOK_ALLOW_QUERY_SECRET=true` in non-production (never in `production`), and both `requestLogger` and `globalErrorHandler` redact `secret=` and `token=` query values as `[REDACTED]`. Missing secrets fail closed (HTTP 503), bypassing only when `MOCK_MODE=true` and `NODE_ENV!=production`.
+- **Fail-Closed Startup Config (`validateConfig`):** Startup halts if `JWT_SECRET` is missing, shorter than 32 characters, or matches the repository placeholder; if `NODE_ENV=production` is paired with `MOCK_MODE=true`; if `GEMINI_API_KEY` is missing in live mode; if any of the three webhook secrets is missing in `production`; or if `EXECUTION_MODE` is set to anything other than `shadow` or `auto` (including `assist`).
+- **Live MergeGate Safety (`recommend` default + protected branches):** Outside mock mode, `MERGEGATE_MODE` defaults to `recommend` (no GitHub merge API calls), and `main` / `master` are added to protected target branches by default.
+- **SHA-Pinned Merge (TOCTOU Protection):** Before a live `auto` merge, `verifyMergeFreshness()` re-fetches the PR to verify the head SHA and CI checks match evaluation time, and `mergePR(prNumber, method, expectedHeadSha)` passes `sha` to GitHub's merge API. Any HTTP 409 / SHA mismatch is never retried and escalates to human review with `mergeFreshness: { ok: false, reason: 'head SHA changed during merge' }`.
+- **Run-Bound SSE Tokens:** `GET /sse/token?runId=...` requires a non-empty `runId` (returns 400 if missing/empty/wildcard) and issues a 60s JWT with `type: 'sse'` bound to that `runId`. `GET /sse/pipeline/:runId` accepts either a `type: 'sse'` token whose `runId` strictly equals `:runId` (never `'*'`) or a normal login JWT via `Authorization: Bearer` (login JWTs are never accepted via `?token=`).
+- **Shadow Execution Default for Live Runs:** Outside mock mode, `EXECUTION_MODE` defaults to `shadow`, evaluating the full CCEP pipeline and storing `shadowOutcome` without executing external connector side effects.
+
+---
+
 ## Known Limitations
 
-> This section is required and accurate. Do not omit it when presenting.
+> This section is required and accurate. Do not omit it when presenting. Do not claim production readiness — this is an academic proof-of-concept.
 
 **1. All external integrations are mock by default.**
-`MOCK_MODE=true` in `.env` means Gemini, Groq, Jira, Slack, GitHub, and Sentry all return fixture data. No live API call has been tested against a real service in the current test suite. Real calls require setting the corresponding env vars and `MOCK_MODE=false`.
+`MOCK_MODE=true` in `.env` means Gemini, Groq, Jira, Slack, GitHub, and Sentry all return fixture data. No live API call has been tested against a real service in the automated Vitest suite. Real calls require setting the corresponding env vars and `MOCK_MODE=false`.
 
 **2. PagerDuty integration requires manual env configuration.**
 `PAGERDUTY_TOKEN` and `PAGERDUTY_SERVICE_ID` must be set for real PagerDuty incidents. Mock mode returns `PD-MOCK-*` IDs.
 
-**3. Sentry has no real HTTP path.**
-`SentryMCPConnector` only supports MCP stdio (`MCP_SENTRY_CMD`) or mock fixtures. No direct Sentry REST API integration.
+**3. Sentry is mock-only (no real HTTP path).**
+`SentryMCPConnector` only supports MCP stdio (`MCP_SENTRY_CMD`) or mock fixtures. No direct Sentry REST API integration exists.
 
 **4. ChromaDB falls back to in-memory keyword matching.**
 If ChromaDB is not running (no Docker), KB search uses a simple keyword match instead of semantic embeddings. Results are less accurate.
 
-**5. CCEP dataset is 300 synthetically-authored scenarios, single annotator.**
-The dataset (`scenarios.csv`) is synthetic and labeled by a single annotator. On the 45-row held-out test split at tuned threshold θ=0.32, Fitted CCEP achieves F1=1.000 (P=1.000, R=1.000) vs Fixed Threshold (t=0.60) F1=0.414. The perfect score reflects small, linearly-separable synthetic data — not a production benchmark. Confidence intervals from bootstrap resampling are degenerate at this score ([1.000, 1.000]); the meaningful comparison is missed-escalation rate (0.0%) vs Fixed Threshold (73.9%). An earlier run reported F1=0.978 with a threshold-sweep data-leakage bug; the current run is clean (overlap assertion PASSED, 0 shared rows between sweep tuning set and test set).
+**5. All evaluations use synthetic data (single annotator / parameterised simulation).**
+The dataset (`scenarios.csv`, 300 scenarios) is synthetic and labeled by a single annotator. On the 45-row held-out test split at tuned threshold θ=0.32, Fitted CCEP achieves F1=1.000 (P=1.000, R=1.000) vs Fixed Threshold (t=0.60) F1=0.414; Eval 2 runs on the same 45-row held-out, synthetic, single-annotator split (`test_split_ids.json`), and Eval 3 is a parameterised simulation rather than longitudinal production data. Results are proof-of-concept only, not a production benchmark.
 
 **6. All 6 pipelines have end-to-end integration tests.**
 Ticket Triage, Incident Response, KB Self-Learning, CI Triage, Build-Deploy Failure, and MergeGate PR Review are all tested with dedicated Vitest suites, alongside HTTP integration tests.
 
-**7. DB indexes added in migration 20261024.**
-`AUTO_RESOLVE_FAILED_VERIFICATION` DecisionOutcome, updated `Settings.ccepThreshold` default (0.32), and `reversibilityMap.auto_merge_pr` (0.3) require `prisma migrate deploy` on existing deployments.
+**7. DB indexes and migrations.**
+`AUTO_RESOLVE_FAILED_VERIFICATION` DecisionOutcome, `Settings.ccepThreshold` default (0.32), `QueueJob`, `ProcessedWebhookDelivery`, and `Decision.shadowOutcome` require `prisma migrate deploy` on existing deployments.
 
 **8. OPERATOR role cannot approve overrides.**
 Override actions require `ADMIN` role (enforced on backend with `requireRole('ADMIN')`).
@@ -330,8 +361,11 @@ Override actions require `ADMIN` role (enforced on backend with `requireRole('AD
 **9. CI Triage / Build-Deploy flakiness signals need history.**
 `computeFlakinessScore()` / `computeTransienceScore()` need at least 5 recorded runs. Before that they fall back to a documented cold-start prior.
 
-**10. Host remediation architecture & limitations:**
-Host diagnostic and remediation runs via the `RemediationExecutor` interface (`LocalServerExecutor`, `MockExecutor`, and `AgentExecutor`). In mock/test mode, `MockExecutor` provides deterministic execution. `LocalServerExecutor` executes static, allowlisted diagnostic commands (`FLUSH_DNS`, `CHECK_VPN_SERVICE`, `CHECK_NETWORK_ADAPTER`, `TEST_GATEWAY_CONNECTIVITY`) on the local backend host (Windows PowerShell only; returns `NOT_SUPPORTED` on Linux/macOS). In an enterprise production deployment, remediation must NOT run on the backend application server; instead, `AgentExecutor` specifies the MDM/workstation-agent contract (Intune/Jamf/workstation daemon with mTLS) to dispatch actions to employee endpoints. No arbitrary ticket text or parameters are ever interpolated into shell commands. If remediation verification fails or errors out, the pipeline records `AUTO_RESOLVE_FAILED_VERIFICATION` and escalates to a human.
+**10. Host remediation runs on the backend server (agent executor is a stub only):**
+Host diagnostic and remediation runs via the `RemediationExecutor` interface (`LocalServerExecutor`, `MockExecutor`, and `AgentExecutor`). In mock/test mode, `MockExecutor` provides deterministic execution. `LocalServerExecutor` executes static, allowlisted diagnostic commands (`FLUSH_DNS`, `CHECK_VPN_SERVICE`, `CHECK_NETWORK_ADAPTER`, `TEST_GATEWAY_CONNECTIVITY`) directly on the backend host (Windows PowerShell only; returns `NOT_SUPPORTED` on Linux/macOS). `AgentExecutor` is currently an architectural stub specifying the mTLS MDM/workstation-agent contract — no live endpoint daemon is implemented. If remediation verification fails or errors out, the pipeline records `AUTO_RESOLVE_FAILED_VERIFICATION` and escalates to a human.
+
+**11. Single-tenant architecture.**
+NexAgent has no tenant/organization isolation in the database schema or auth tokens (`ADMIN` and `OPERATOR` users share one global workspace, ticket table, KB collection, and settings singleton).
 
 ---
 
@@ -340,11 +374,11 @@ Host diagnostic and remediation runs via the `RemediationExecutor` interface (`L
 ```powershell
 cd backend
 
-# Fit CCEP weights (requires Python + scikit-learn; PYTHONIOENCODING=utf-8 on Windows)
+# Fit CCEP weights and export test_split_ids.json (requires Python + scikit-learn; PYTHONIOENCODING=utf-8 on Windows)
 $env:PYTHONIOENCODING="utf-8"; python fit_weights.py
 
-# Eval 2: Pipeline vs naive (corrected methodology)
-npx tsx scripts/eval_orchestrator_vs_naive.ts
+# Eval 2: Pipeline vs naive on held-out split (live Gemini key required, or --use-cache for reproducible offline run)
+npx tsx scripts/eval_orchestrator_vs_naive.ts --use-cache
 
 # Eval 3: KB self-learning impact
 npx tsx scripts/eval_kb_impact.ts
@@ -362,10 +396,11 @@ npm run demo:feedback
 
 ```powershell
 cd backend && npm test
-# → 152/152 passing (30 test files, 100% green)
+# → 195/195 passing (34 test files, 100% green)
 # Unit: CCEP scorer (incl. NaN guards), guardrails, orchestrator, SLA/correlation,
-#       agency severity, signals (smoothing), host-remediation failure paths,
-#       threshold consistency, demo-policy flag, CCEP formula
+#       agency severity, signals (smoothing & decay), host-remediation failure paths,
+#       threshold consistency, demo-policy flag, CCEP formula, MergeGate SHA pinning,
+#       webhook auth & log redaction, config validation, shadow mode, Eval 2 split disjointness
 # Integration: ticket triage, incident response, KB pipeline, CI triage, build-deploy,
 #              mergegate, SSE streaming (concurrent), HTTP routes, MCP fallback,
 #              verification-failure outcome (AUTO_RESOLVE_FAILED_VERIFICATION)
