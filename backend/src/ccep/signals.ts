@@ -55,6 +55,55 @@ export function computeSmoothedErrorRate(overrides: number, totalDecisions: numb
   return Number(smoothed.toFixed(4));
 }
 
+/**
+ * Recency-Weighted / Time-Decayed Bayesian Error Rate.
+ * Uses exponential half-life decay to prevent legacy overrides (e.g. 6 months ago)
+ * from permanently skewing CCEP escalation for categories that have since been fixed.
+ *
+ * Decay factor: lambda = ln(2) / halfLifeDays
+ * Weight = exp(-lambda * deltaDays)
+ */
+export function computeTimeDecayedSmoothedErrorRate(
+  overrides: number,
+  totalDecisions: number,
+  ageInDays: number,
+  halfLifeDays = 30
+): number {
+  if (totalDecisions <= 0) {
+    return computeSmoothedErrorRate(0, 0);
+  }
+  const lambda = Math.LN2 / halfLifeDays;
+  const decayWeight = Math.exp(-lambda * Math.max(0, ageInDays));
+  const effectiveOverrides = overrides * decayWeight;
+  const effectiveDecisions = totalDecisions * decayWeight;
+
+  const smoothed = (effectiveOverrides + SMOOTHING_ALPHA) / (effectiveDecisions + SMOOTHING_ALPHA + SMOOTHING_BETA);
+  return Number(smoothed.toFixed(4));
+}
+
+/**
+ * Sliding Window Error Rate: computes Bayesian error rate over a bounded window
+ * of recent decisions (e.g. past 14 days or last 50 decisions).
+ */
+export function computeWindowedSmoothedErrorRate(
+  decisions: Array<{ isOverride: boolean; timestamp?: Date | string }>,
+  windowMs = 14 * 24 * 60 * 60 * 1000
+): number {
+  const cutoff = Date.now() - windowMs;
+  const inWindow = decisions.filter((d) => {
+    if (!d.timestamp) return true;
+    const time = new Date(d.timestamp).getTime();
+    return time >= cutoff;
+  });
+
+  if (inWindow.length === 0) {
+    return computeSmoothedErrorRate(0, 0);
+  }
+
+  const overrides = inWindow.filter((d) => d.isOverride).length;
+  return computeSmoothedErrorRate(overrides, inWindow.length);
+}
+
 export async function getHistoricalErrorRate(categoryIdOrName?: string): Promise<number> {
   if (!categoryIdOrName) return 0.0;
 
