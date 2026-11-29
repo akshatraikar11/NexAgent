@@ -198,10 +198,14 @@ export const api = {
 
   // ── SSE token ──────────────────────────────────────────────────────────────
   sse: {
-    token: (runId?: string) =>
-      request<{ sseToken: string; expiresAt: number }>(
-        runId ? `/sse/token?runId=${encodeURIComponent(runId)}` : "/sse/token"
-      ),
+    token: (runId: string) => {
+      if (!runId || !runId.trim()) {
+        throw new Error("runId is required to request an SSE token");
+      }
+      return request<{ sseToken: string; expiresAt: number }>(
+        `/sse/token?runId=${encodeURIComponent(runId)}`
+      );
+    },
   },
 
   // ── SLA ────────────────────────────────────────────────────────────────────

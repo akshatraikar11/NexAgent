@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import http from 'http';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import { createApp } from '../../src/app.js';
@@ -63,6 +64,108 @@ describe('Durability: Queue Durability, DLQ Replay, DB-Down Fallback, and Statel
 
       expect(res.status).toBe(401);
       expect(res.body.message).toContain('Invalid token type');
+    });
+
+    it('rejects GET /sse/token with 400 when runId is missing or empty', async () => {
+      const userToken = jwt.sign(
+        { userId: 'test-user-1', email: 'test@nexagent.ai', role: 'OPERATOR' },
+        config.jwtSecret,
+        { expiresIn: '1h' }
+      );
+
+      const missingRes = await request(app)
+        .get('/sse/token')
+        .set('Authorization', `Bearer ${userToken}`);
+      expect(missingRes.status).toBe(400);
+
+      const emptyRes = await request(app)
+        .get('/sse/token?runId=')
+        .set('Authorization', `Bearer ${userToken}`);
+      expect(emptyRes.status).toBe(400);
+    });
+
+    it('rejects wildcard runId (*) tokens on both /sse/token and /sse/pipeline/:runId', async () => {
+      const userToken = jwt.sign(
+        { userId: 'test-user-1', email: 'test@nexagent.ai', role: 'OPERATOR' },
+        config.jwtSecret,
+        { expiresIn: '1h' }
+      );
+
+      const tokenReqRes = await request(app)
+        .get('/sse/token?runId=*')
+        .set('Authorization', `Bearer ${userToken}`);
+      expect(tokenReqRes.status).toBe(400);
+
+      const wildcardToken = jwt.sign(
+        { userId: 'test-user-1', type: 'sse', runId: '*' },
+        config.jwtSecret,
+        { expiresIn: '60s' }
+      );
+
+      const streamRes = await request(app)
+        .get(`/sse/pipeline/run-100?token=${encodeURIComponent(wildcardToken)}`);
+      expect(streamRes.status).toBe(401);
+
+      const starRouteRes = await request(app)
+        .get(`/sse/pipeline/*?token=${encodeURIComponent(wildcardToken)}`);
+      expect(starRouteRes.status).toBe(401);
+    });
+
+    it('rejects normal login JWT passed via ?token= query param', async () => {
+      const loginJwt = jwt.sign(
+        { userId: 'test-user-1', email: 'test@nexagent.ai', role: 'OPERATOR' },
+        config.jwtSecret,
+        { expiresIn: '1h' }
+      );
+
+      const res = await request(app)
+        .get(`/sse/pipeline/run-100?token=${encodeURIComponent(loginJwt)}`);
+      expect(res.status).toBe(401);
+      expect(res.body.message).toContain('Invalid token type');
+    });
+
+    it('accepts normal login JWT via Authorization: Bearer header on SSE stream', async () => {
+      const loginJwt = jwt.sign(
+        { userId: 'test-user-1', email: 'test@nexagent.ai', role: 'OPERATOR' },
+        config.jwtSecret,
+        { expiresIn: '1h' }
+      );
+
+      const server = app.listen(0);
+      try {
+        const address = server.address() as { port: number };
+        const statusAndType = await new Promise<{ statusCode: number; contentType: string | undefined }>((resolve, reject) => {
+          const req = http.get(
+            `http://127.0.0.1:${address.port}/sse/pipeline/run-100`,
+            { headers: { Authorization: `Bearer ${loginJwt}` } },
+            (res) => {
+              const info = { statusCode: res.statusCode ?? 0, contentType: res.headers['content-type'] };
+              res.destroy();
+              req.destroy();
+              resolve(info);
+            }
+          );
+          req.on('error', reject);
+        });
+
+        expect(statusAndType.statusCode).toBe(200);
+        expect(statusAndType.contentType).toContain('text/event-stream');
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
+    it('rejects expired SSE token with 401', async () => {
+      const expiredToken = jwt.sign(
+        { userId: 'test-user-1', type: 'sse', runId: 'run-100' },
+        config.jwtSecret,
+        { expiresIn: -10 }
+      );
+
+      const res = await request(app)
+        .get(`/sse/pipeline/run-100?token=${encodeURIComponent(expiredToken)}`);
+      expect(res.status).toBe(401);
+      expect(res.body.message).toContain('expired or invalid');
     });
   });
 

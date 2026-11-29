@@ -24,14 +24,19 @@ export interface SseTokenPayload {
 
 /**
  * GET /sse/token — issue a stateless 60-second JWT SSE token.
- * Accepts optional runId query param (bound to runId claim).
+ * Requires a non-empty runId query param (never issues wildcard '*' tokens).
  */
 sseRouter.get('/token', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
-  const runId = String(req.query.runId || req.body?.runId || '*');
+  const rawRunId = typeof req.query.runId === 'string' ? req.query.runId.trim() : '';
+  if (!rawRunId || rawRunId === '*') {
+    res.status(400).json({ error: 'VALIDATION_ERROR', message: 'runId query parameter is required' });
+    return;
+  }
+
   const payload: SseTokenPayload = {
     userId: req.user!.userId,
     type: 'sse',
-    runId,
+    runId: rawRunId,
   };
 
   const sseToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '60s' });
@@ -39,21 +44,33 @@ sseRouter.get('/token', authenticateJWT, (req: AuthenticatedRequest, res: Respon
   res.json({ sseToken, expiresAt });
 });
 
+function isLoginJwtPayload(decoded: Record<string, unknown>): boolean {
+  return (
+    decoded.type === undefined &&
+    typeof decoded.userId === 'string' &&
+    decoded.userId.length > 0 &&
+    typeof decoded.email === 'string' &&
+    typeof decoded.role === 'string'
+  );
+}
+
 /**
  * GET /sse/pipeline/:runId — live event stream.
- * Auth: Bearer token in Authorization header OR ?token=<sseToken> query param.
+ * Auth:
+ *   - Authorization: Bearer <token> accepts either a valid type:'sse' token for runId OR a valid login JWT.
+ *   - ?token=<sseToken> accepts ONLY a valid type:'sse' token bound to runId (never a login JWT or wildcard).
  */
 sseRouter.get('/pipeline/:runId', async (req: Request, res: Response) => {
   const runId = String(req.params.runId);
 
-  // Try Authorization header first
   const authHeader = req.headers.authorization;
+  const hasBearer = Boolean(authHeader?.startsWith('Bearer '));
   let tokenStr: string | undefined;
 
-  if (authHeader?.startsWith('Bearer ')) {
-    tokenStr = authHeader.split(' ')[1];
-  } else if (req.query.token) {
-    tokenStr = String(req.query.token);
+  if (hasBearer) {
+    tokenStr = authHeader!.split(' ')[1];
+  } else if (typeof req.query.token === 'string' && req.query.token.length > 0) {
+    tokenStr = req.query.token;
   }
 
   if (!tokenStr) {
@@ -62,16 +79,19 @@ sseRouter.get('/pipeline/:runId', async (req: Request, res: Response) => {
   }
 
   try {
-    const decoded = jwt.verify(tokenStr, config.jwtSecret) as any;
-    if (decoded.type !== 'sse') {
-      res.status(401).json({ error: 'UNAUTHORIZED', message: 'Invalid token type (must be sse)' });
-      return;
-    }
+    const decoded = jwt.verify(tokenStr, config.jwtSecret) as Record<string, unknown>;
 
-    // Verify runId match if token is bound to a specific run
-    if (decoded.runId && decoded.runId !== '*' && decoded.runId !== runId) {
-      logger.warn({ tokenRunId: decoded.runId, requestedRunId: runId }, '[SSE] Token runId does not match requested run');
-      res.status(401).json({ error: 'UNAUTHORIZED', message: 'Token runId does not match requested run' });
+    if (decoded.type === 'sse') {
+      const tokenRunId = typeof decoded.runId === 'string' ? decoded.runId : '';
+      if (!tokenRunId || tokenRunId === '*' || tokenRunId !== runId) {
+        logger.warn({ tokenRunId: decoded.runId, requestedRunId: runId }, '[SSE] Token runId does not match requested run');
+        res.status(401).json({ error: 'UNAUTHORIZED', message: 'Token runId does not match requested run' });
+        return;
+      }
+    } else if (hasBearer && isLoginJwtPayload(decoded)) {
+      // Valid login JWT presented via Authorization: Bearer header
+    } else {
+      res.status(401).json({ error: 'UNAUTHORIZED', message: 'Invalid token type (must be sse)' });
       return;
     }
   } catch (err) {
