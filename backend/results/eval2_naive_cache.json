@@ -1,0 +1,276 @@
+{
+  "model": "gemini-flash-lite-latest",
+  "date": "2026-11-29",
+  "entries": [
+    {
+      "scenario_id": "133",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "44",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "91",
+      "confidence": 0.98,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "206",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "122",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "212",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "290",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "42",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "6",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "114",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "90",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "60",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "183",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "2",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "253",
+      "confidence": 0.85,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "299",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "297",
+      "confidence": 0.98,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "144",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "58",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "96",
+      "confidence": 0.99,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "269",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "74",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "108",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "185",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "26",
+      "confidence": 0.85,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "177",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "238",
+      "confidence": 0.99,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "92",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "186",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "279",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "182",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "175",
+      "confidence": 0.85,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "209",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "256",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "239",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "172",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "28",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "126",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "254",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "192",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "208",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "3",
+      "confidence": 0.95,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "271",
+      "confidence": 0.92,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "32",
+      "confidence": 0.85,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    },
+    {
+      "scenario_id": "147",
+      "confidence": 1,
+      "model": "gemini-flash-lite-latest",
+      "date": "2026-11-29"
+    }
+  ]
+}

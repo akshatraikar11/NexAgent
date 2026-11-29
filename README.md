@@ -269,7 +269,7 @@ Weights fitted offline by logistic regression on 300 labeled scenarios (`backend
 | Eval | What it measures | Result |
 |------|-----------------|--------|
 | 1 — 4-way baseline | CCEP vs baselines (held-out test split, N=45, θ=0.32) | Fitted F1=1.000 (P=1.000, R=1.000) beats Fixed Threshold (t=0.60) F1=0.414 (P=1.000, R=0.261). Missed-escalations: 0.0% (0/23). Note: F1=1.000 reflects small, linearly-separable synthetic data — not a production benchmark. |
-| 2 — Pipeline vs naive | Fair comparison (estimated signals only, θ=0.32 from constants) | CCEP Est 80.0% vs Naive 50.0% (+30.0pp delta, precision 100.0%, recall 55.6%, missed-escalation 44.4% vs Naive 100.0%); Oracle ceiling: 100.0% |
+| 2 — Pipeline vs naive | Fair comparison on held-out, synthetic, single annotator split (`N=45`, `θ=0.32` from constants, `gemini-flash-lite-latest`) | CCEP Est 66.7% (30/45, P=100.0%, R=34.8%, missed-esc 65.2%) vs Naive 48.9% (22/45, P=0.0%, R=0.0%, missed-esc 100.0%; +17.8pp delta); Oracle ceiling: 100.0% (45/45) |
 | 3 — KB self-learning | Simulated auto-resolution lift | +15.0pp lift (55.0% → 70.0%); this is a parameterised simulation, not measured longitudinal data — labelled "illustrative" in results |
 | 4 — Cross-domain transfer | Ticket Triage weights → 30 unobserved Incident Response scenarios | F1=0.973, Precision=0.947, Recall=1.000 (F1 delta -0.027 vs primary domain, within ±0.10) |
 
