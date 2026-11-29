@@ -128,7 +128,7 @@ export function usePipeline() {
       // Step 2: Get a short-lived SSE token (browser EventSource can't set headers)
       let sseUrl = `${API_BASE}/sse/pipeline/${runId}`;
       try {
-        const tokenRes = await api.sse.token();
+        const tokenRes = await api.sse.token(runId);
         sseUrl = `${API_BASE}/sse/pipeline/${runId}?token=${encodeURIComponent(tokenRes.sseToken)}`;
       } catch {
         // fallback — will get 401 if auth required, handled in onerror

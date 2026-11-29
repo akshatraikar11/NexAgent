@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { prisma } from '../db/client.js';
+import { prisma, isDatabaseConnected } from '../db/client.js';
 import { getPipelineSteps } from '../orchestrator/registry.js';
 import { runPipeline } from '../orchestrator/runner.js';
 import { PipelineContext } from '../orchestrator/types.js';
@@ -14,6 +14,44 @@ import {
 } from '../middleware/webhook-auth.js';
 
 export const webhookRouter = Router();
+
+const inMemoryDeliveryIds = new Set<string>();
+
+export async function isDeliveryDuplicate(deliveryId: string, source: string): Promise<boolean> {
+  if (!deliveryId) return false;
+  if (inMemoryDeliveryIds.has(deliveryId)) return true;
+
+  const dbConnected = await isDatabaseConnected();
+  if (dbConnected) {
+    try {
+      const existing = await prisma.processedWebhookDelivery.findUnique({
+        where: { id: deliveryId },
+      });
+      if (existing) {
+        inMemoryDeliveryIds.add(deliveryId);
+        return true;
+      }
+    } catch {
+      // fallback to memory
+    }
+  }
+  return false;
+}
+
+export async function recordDelivery(deliveryId: string, source: string): Promise<void> {
+  if (!deliveryId) return;
+  inMemoryDeliveryIds.add(deliveryId);
+  const dbConnected = await isDatabaseConnected();
+  if (dbConnected) {
+    try {
+      await prisma.processedWebhookDelivery.create({
+        data: { id: deliveryId, source },
+      });
+    } catch {
+      // ignore conflict
+    }
+  }
+}
 
 type WebhookHandlerResult = { status: number; body: Record<string, unknown> };
 
@@ -268,16 +306,37 @@ webhookRouter.get('/', (_req: Request, res: Response) => {
 });
 
 webhookRouter.post('/github', requireGithubWebhook, async (req: Request, res: Response) => {
+  const deliveryId = (req.headers['x-github-delivery'] as string) || '';
+  if (deliveryId && await isDeliveryDuplicate(deliveryId, 'github')) {
+    logger.info({ deliveryId }, '[WEBHOOK-GITHUB] Duplicate delivery ID ignored');
+    res.status(200).json({ status: 'ignored', reason: 'duplicate webhook delivery' });
+    return;
+  }
+  if (deliveryId) await recordDelivery(deliveryId, 'github');
   const result = await handleGithubEvent(req.headers['x-github-event'] as string | undefined, req.body);
   res.status(result.status).json(result.body);
 });
 
 webhookRouter.post('/sentry', requireSentryWebhook, async (req: Request, res: Response) => {
+  const deliveryId = (req.headers['sentry-hook-resource'] as string) || (req.body?.id as string) || '';
+  if (deliveryId && await isDeliveryDuplicate(deliveryId, 'sentry')) {
+    logger.info({ deliveryId }, '[WEBHOOK-SENTRY] Duplicate delivery ID ignored');
+    res.status(200).json({ status: 'ignored', reason: 'duplicate webhook delivery' });
+    return;
+  }
+  if (deliveryId) await recordDelivery(deliveryId, 'sentry');
   const result = await handleSentryEvent(req.body);
   res.status(result.status).json(result.body);
 });
 
 webhookRouter.post('/jira', requireJiraWebhook, async (req: Request, res: Response) => {
+  const deliveryId = (req.headers['x-atlassian-webhook-identifier'] as string) || (req.body?.timestamp ? `jira-${req.body.timestamp}-${req.body.issue?.id || ''}` : '');
+  if (deliveryId && await isDeliveryDuplicate(deliveryId, 'jira')) {
+    logger.info({ deliveryId }, '[WEBHOOK-JIRA] Duplicate delivery ID ignored');
+    res.status(200).json({ status: 'ignored', reason: 'duplicate webhook delivery' });
+    return;
+  }
+  if (deliveryId) await recordDelivery(deliveryId, 'jira');
   const result = await handleJiraEvent(req.body);
   res.status(result.status).json(result.body);
 });

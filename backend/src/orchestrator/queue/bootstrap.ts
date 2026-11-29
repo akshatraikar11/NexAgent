@@ -19,4 +19,9 @@ export function bootstrapQueueWorkers(): void {
     const steps = getPipelineSteps(job.pipelineType as PipelineType);
     await runPipeline(steps, job.data);
   });
+
+  // Reload persistent pending and running jobs from DB
+  pipelineQueue.reloadPendingJobs().catch((err) => {
+    logger.warn({ err: err?.message }, '[QUEUE-BOOTSTRAP] Could not reload pending jobs on startup');
+  });
 }

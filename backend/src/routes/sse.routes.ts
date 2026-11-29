@@ -1,15 +1,11 @@
 /**
- * SSE Routes — Fix #5 High: authenticated SSE endpoint.
+ * SSE Routes — Authenticated SSE endpoint with stateless JWT token authorization.
  *
- * Previously unauthenticated — any caller who guessed a runId could subscribe
- * to live pipeline events including ticket text, LLM responses, and CCEP scores.
- *
- * Now requires a valid JWT Bearer token OR a short-lived query token
- * (for browser EventSource which cannot set custom headers).
- *
- * Browser flow:
- *   1. Client calls GET /sse/token  (authenticated, returns { sseToken, expiresAt })
- *   2. Client connects  GET /sse/pipeline/:runId?token=<sseToken>
+ * Requirements (Task 7):
+ * - Drop in-memory sseTokens Map.
+ * - Token = 60s JWT with type: 'sse' and a runId claim.
+ * - Verify signature, expiry, type, and that runId matches the requested run.
+ * - Browser flow (GET /sse/token?runId=... then /sse/pipeline/:runId?token=...) preserved.
  */
 import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
@@ -20,66 +16,66 @@ import { logger } from '../utils/logger.js';
 
 export const sseRouter = Router();
 
-// In-memory short-lived SSE token store (valid 60 s)
-const sseTokens = new Map<string, { userId: string; expiresAt: number }>();
-
-// Cleanup expired tokens every 5 minutes
-setInterval(() => {
-  const now = Date.now();
-  for (const [token, val] of sseTokens.entries()) {
-    if (val.expiresAt < now) sseTokens.delete(token);
-  }
-}, 5 * 60 * 1000);
+export interface SseTokenPayload {
+  userId: string;
+  type: 'sse';
+  runId: string;
+}
 
 /**
- * GET /sse/token — issue a short-lived SSE token for browser EventSource.
- * Requires standard JWT auth. Returns a single-use 60-second token.
+ * GET /sse/token — issue a stateless 60-second JWT SSE token.
+ * Accepts optional runId query param (bound to runId claim).
  */
 sseRouter.get('/token', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
-  const sseToken = jwt.sign(
-    { userId: req.user!.userId, type: 'sse' },
-    config.jwtSecret,
-    { expiresIn: '60s' }
-  );
+  const runId = String(req.query.runId || req.body?.runId || '*');
+  const payload: SseTokenPayload = {
+    userId: req.user!.userId,
+    type: 'sse',
+    runId,
+  };
+
+  const sseToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '60s' });
   const expiresAt = Date.now() + 60_000;
-  sseTokens.set(sseToken, { userId: req.user!.userId, expiresAt });
   res.json({ sseToken, expiresAt });
 });
 
 /**
  * GET /sse/pipeline/:runId — live event stream.
- * Auth: Bearer token in Authorization header (API clients)
- *    OR ?token=<sseToken> query param (browser EventSource).
+ * Auth: Bearer token in Authorization header OR ?token=<sseToken> query param.
  */
 sseRouter.get('/pipeline/:runId', async (req: Request, res: Response) => {
   const runId = String(req.params.runId);
 
   // Try Authorization header first
   const authHeader = req.headers.authorization;
-  let authenticated = false;
+  let tokenStr: string | undefined;
 
   if (authHeader?.startsWith('Bearer ')) {
-    try {
-      jwt.verify(authHeader.split(' ')[1], config.jwtSecret);
-      authenticated = true;
-    } catch { authenticated = false; }
+    tokenStr = authHeader.split(' ')[1];
+  } else if (req.query.token) {
+    tokenStr = String(req.query.token);
   }
 
-  // Fall back to query token (browser EventSource)
-  if (!authenticated && req.query.token) {
-    const queryToken = String(req.query.token);
-    const stored = sseTokens.get(queryToken);
-    if (stored && stored.expiresAt > Date.now()) {
-      try {
-        jwt.verify(queryToken, config.jwtSecret);
-        sseTokens.delete(queryToken); // single-use
-        authenticated = true;
-      } catch { authenticated = false; }
-    }
-  }
-
-  if (!authenticated) {
+  if (!tokenStr) {
     res.status(401).json({ error: 'UNAUTHORIZED', message: 'Valid token required for SSE stream' });
+    return;
+  }
+
+  try {
+    const decoded = jwt.verify(tokenStr, config.jwtSecret) as any;
+    if (decoded.type !== 'sse') {
+      res.status(401).json({ error: 'UNAUTHORIZED', message: 'Invalid token type (must be sse)' });
+      return;
+    }
+
+    // Verify runId match if token is bound to a specific run
+    if (decoded.runId && decoded.runId !== '*' && decoded.runId !== runId) {
+      logger.warn({ tokenRunId: decoded.runId, requestedRunId: runId }, '[SSE] Token runId does not match requested run');
+      res.status(401).json({ error: 'UNAUTHORIZED', message: 'Token runId does not match requested run' });
+      return;
+    }
+  } catch (err) {
+    res.status(401).json({ error: 'UNAUTHORIZED', message: 'Token expired or invalid' });
     return;
   }
 

@@ -1,10 +1,12 @@
 import { EventEmitter } from 'events';
 import { logger } from '../../utils/logger.js';
-import { PipelineContext } from '../types.js';
+import { PipelineContext, PipelineType } from '../types.js';
+import { MinHeap } from '../../utils/min-heap.js';
+import { prisma, isDatabaseConnected } from '../../db/client.js';
 
 export interface QueueJob<T = PipelineContext> {
   id: string;
-  pipelineType: string;
+  pipelineType: PipelineType | string;
   priority: number; // 1 = P0 (highest), 4 = P3 (lowest)
   data: T;
   attempts: number;
@@ -26,32 +28,110 @@ export interface DLQRecord {
   escalatedToDLQAt: string;
 }
 
+export type JobProcessor = (job: QueueJob) => Promise<void>;
+
 /**
- * PipelineQueueService — Enterprise Asynchronous Pipeline Queue with
- * Dead Letter Queue (DLQ) and Exponential Backoff.
+ * PipelineQueueService — Enterprise Asynchronous Pipeline Priority Queue with
+ * Binary Min-Heap, PostgreSQL Persistence, Dead Letter Queue (DLQ), and Exponential Backoff.
  *
- * Pattern:
- * 1. Priority Enqueuing: P0 incidents preempt standard tickets.
- * 2. Exponential Backoff: baseDelay * 2^(attempt-1) + jitter.
- * 3. Dead Letter Queue (DLQ): jobs exceeding maxRetries are moved to DLQ
- *    for operator audit and manual replay without data loss.
+ * Algorithmic Guarantees:
+ * 1. Priority Enqueuing: O(log N) insert into MinHeap. P0/P1 alerts (weight 1)
+ *    preempt background ticket triaging (weight 4) under burst load.
+ * 2. Dequeue: O(log N) extract-min.
+ * 3. Exponential Backoff: baseDelay * 2^(attempt-1) + jitter protects upstream APIs.
+ * 4. Durability & Recovery: PostgreSQL backed (`QueueJob` table). State recovers on crash/restart.
+ * 5. Fail-Safe: All DB operations guarded by `isDatabaseConnected()`; falls back to pure in-memory mode if DB is unreachable.
  */
 export class PipelineQueueService extends EventEmitter {
-  private queue: QueueJob[] = [];
+  private heap: MinHeap<QueueJob>;
   private dlq: DLQRecord[] = [];
-  private isProcessing = false;
   private concurrency = 3;
   private activeWorkers = 0;
+  private workerProcessor?: JobProcessor;
+  private dbWarningLogged = false;
 
   constructor(options?: { concurrency?: number }) {
     super();
     if (options?.concurrency) {
       this.concurrency = options.concurrency;
     }
+    // Min-heap ordering: lowest priority number first (1 before 4).
+    // If priorities are equal, earliest createdAt wins (FIFO).
+    this.heap = new MinHeap<QueueJob>((a, b) => {
+      if (a.priority !== b.priority) {
+        return a.priority - b.priority;
+      }
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    });
+  }
+
+  private async safeDbOperation<T>(op: () => Promise<T>): Promise<T | null> {
+    try {
+      const connected = await isDatabaseConnected();
+      if (!connected) {
+        if (!this.dbWarningLogged) {
+          this.dbWarningLogged = true;
+          logger.warn('[QUEUE] Database unreachable — falling back to pure in-memory queue operation');
+        }
+        return null;
+      }
+      return await op();
+    } catch (err: any) {
+      if (!this.dbWarningLogged) {
+        this.dbWarningLogged = true;
+        logger.warn({ err: err?.message }, '[QUEUE] Database operation failed — proceeding in memory');
+      }
+      return null;
+    }
   }
 
   /**
-   * Enqueue a new pipeline job with priority routing
+   * Reload PENDING or previously RUNNING jobs from PostgreSQL into in-memory heap on startup
+   */
+  async reloadPendingJobs(): Promise<number> {
+    return (
+      (await this.safeDbOperation(async () => {
+        const jobs = await prisma.queueJob.findMany({
+          where: {
+            status: { in: ['PENDING', 'RUNNING'] },
+          },
+          orderBy: [{ priority: 'asc' }, { runAt: 'asc' }],
+        });
+
+        let reloaded = 0;
+        for (const record of jobs) {
+          const job: QueueJob = {
+            id: record.id,
+            pipelineType: record.pipelineType,
+            priority: record.priority,
+            data: record.payload as any,
+            attempts: record.attempts,
+            maxRetries: record.maxRetries,
+            backoffBaseMs: 50,
+            createdAt: record.createdAt.toISOString(),
+          };
+          this.heap.push(job);
+          reloaded++;
+        }
+
+        if (reloaded > 0) {
+          logger.info({ count: reloaded }, '[QUEUE] Successfully reloaded persistent pending/running jobs from database');
+          this.processNext();
+        }
+        return reloaded;
+      })) ?? 0
+    );
+  }
+
+  /**
+   * Register a worker execution handler for queued jobs
+   */
+  public registerWorker(processor: JobProcessor): void {
+    this.workerProcessor = processor;
+  }
+
+  /**
+   * Enqueue a new pipeline job with priority routing using O(log N) MinHeap push
    */
   async enqueue(
     pipelineType: string,
@@ -69,15 +149,33 @@ export class PipelineQueueService extends EventEmitter {
       createdAt: new Date().toISOString(),
     };
 
-    // Sorted insert: lowest priority number = highest priority in execution
-    const insertIdx = this.queue.findIndex((j) => j.priority > job.priority);
-    if (insertIdx === -1) {
-      this.queue.push(job);
-    } else {
-      this.queue.splice(insertIdx, 0, job);
-    }
+    // Persist to Postgres database if connected
+    await this.safeDbOperation(async () => {
+      await prisma.queueJob.upsert({
+        where: { id: job.id },
+        create: {
+          id: job.id,
+          pipelineType: pipelineType as any,
+          priority: job.priority,
+          attempts: job.attempts,
+          maxRetries: job.maxRetries,
+          status: 'PENDING',
+          payload: context as any,
+          runAt: new Date(job.createdAt),
+        },
+        update: {
+          pipelineType: pipelineType as any,
+          priority: job.priority,
+          status: 'PENDING',
+          payload: context as any,
+        },
+      });
+    });
 
-    this.emit('job:enqueued', { jobId: job.id, priority: job.priority, queueLength: this.queue.length });
+    // O(log N) insertion into binary min-heap
+    this.heap.push(job);
+
+    this.emit('job:enqueued', { jobId: job.id, priority: job.priority, queueLength: this.heap.size() });
     logger.info({ jobId: job.id, pipelineType, priority: job.priority }, '[QUEUE] Job enqueued');
 
     this.processNext();
@@ -85,14 +183,14 @@ export class PipelineQueueService extends EventEmitter {
   }
 
   /**
-   * Process next jobs respecting concurrency limits
+   * Process next jobs respecting concurrency limits using O(log N) MinHeap pop
    */
   private async processNext(): Promise<void> {
-    if (this.activeWorkers >= this.concurrency || this.queue.length === 0) {
+    if (this.activeWorkers >= this.concurrency || this.heap.isEmpty()) {
       return;
     }
 
-    const job = this.queue.shift();
+    const job = this.heap.pop();
     if (!job) return;
 
     this.activeWorkers++;
@@ -100,10 +198,31 @@ export class PipelineQueueService extends EventEmitter {
     job.processedAt = new Date().toISOString();
     this.emit('job:started', { jobId: job.id, attempt: job.attempts });
 
+    // Mark RUNNING in database
+    await this.safeDbOperation(async () => {
+      await prisma.queueJob.update({
+        where: { id: job.id },
+        data: { status: 'RUNNING', attempts: job.attempts },
+      });
+    });
+
     try {
       this.emit('job:execute', job);
+      if (this.workerProcessor) {
+        await this.workerProcessor(job);
+
+        // Mark COMPLETED in database
+        await this.safeDbOperation(async () => {
+          await prisma.queueJob.update({
+            where: { id: job.id },
+            data: { status: 'COMPLETED' },
+          });
+        });
+
+        this.emit('job:completed', { jobId: job.id });
+      }
     } catch (err: any) {
-      await this.handleJobFailure(job, err);
+      await this.handleJobFailure(job, err instanceof Error ? err : new Error(String(err)));
     } finally {
       this.activeWorkers--;
       this.processNext();
@@ -128,11 +247,24 @@ export class PipelineQueueService extends EventEmitter {
         '[QUEUE] Job failed — scheduling retry with exponential backoff'
       );
 
+      // Update PENDING status in DB with latest attempt count and error
+      await this.safeDbOperation(async () => {
+        await prisma.queueJob.update({
+          where: { id: job.id },
+          data: {
+            status: 'PENDING',
+            attempts: job.attempts,
+            lastError: job.failedReason,
+            runAt: new Date(Date.now() + retryDelay),
+          },
+        });
+      });
+
       this.emit('job:retry_scheduled', { jobId: job.id, attempt: job.attempts, retryDelay });
 
       setTimeout(() => {
-        // Re-insert with its original priority
-        this.queue.unshift(job);
+        // Re-insert into min-heap with its original priority
+        this.heap.push(job);
         this.processNext();
       }, retryDelay);
     } else {
@@ -148,6 +280,19 @@ export class PipelineQueueService extends EventEmitter {
       };
 
       this.dlq.push(dlqRecord);
+
+      // Mark DEAD_LETTER in database
+      await this.safeDbOperation(async () => {
+        await prisma.queueJob.update({
+          where: { id: job.id },
+          data: {
+            status: 'DEAD_LETTER',
+            attempts: job.attempts,
+            lastError: job.failedReason,
+          },
+        });
+      });
+
       logger.error(
         { jobId: job.id, totalAttempts: job.attempts, reason: job.failedReason },
         '[QUEUE-DLQ] Job exceeded max retries and moved to Dead Letter Queue'
@@ -160,17 +305,36 @@ export class PipelineQueueService extends EventEmitter {
   /**
    * Replay a job from the DLQ by re-enqueuing it
    */
-  replayFromDLQ(jobId: string): QueueJob | null {
+  async replayFromDLQ(jobId: string): Promise<QueueJob | null> {
     const idx = this.dlq.findIndex((r) => r.jobId === jobId);
-    if (idx === -1) return null;
+    let record: DLQRecord | undefined;
+    if (idx !== -1) {
+      [record] = this.dlq.splice(idx, 1);
+    } else {
+      // Check database DLQ if not in in-memory list
+      const dbJob = await this.safeDbOperation(async () => {
+        return prisma.queueJob.findUnique({ where: { id: jobId } });
+      });
+      if (dbJob && dbJob.status === 'DEAD_LETTER') {
+        record = {
+          jobId: dbJob.id,
+          pipelineType: dbJob.pipelineType,
+          data: dbJob.payload as any,
+          failedReason: dbJob.lastError || 'Unknown',
+          totalAttempts: dbJob.attempts,
+          escalatedToDLQAt: dbJob.updatedAt.toISOString(),
+        };
+      }
+    }
 
-    const [record] = this.dlq.splice(idx, 1);
+    if (!record) return null;
+
     logger.info({ jobId }, '[QUEUE-DLQ] Replaying job from Dead Letter Queue');
     return this.enqueue(record.pipelineType, record.data, { priority: 1 });
   }
 
   getQueueLength(): number {
-    return this.queue.length;
+    return this.heap.size();
   }
 
   getDLQLength(): number {
@@ -181,8 +345,17 @@ export class PipelineQueueService extends EventEmitter {
     return [...this.dlq];
   }
 
+  getQueueStatus() {
+    return {
+      queueLength: this.heap.size(),
+      dlqLength: this.dlq.length,
+      activeWorkers: this.activeWorkers,
+      concurrency: this.concurrency,
+    };
+  }
+
   clear(): void {
-    this.queue = [];
+    this.heap.clear();
     this.dlq = [];
     this.activeWorkers = 0;
   }

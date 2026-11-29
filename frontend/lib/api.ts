@@ -198,7 +198,10 @@ export const api = {
 
   // ── SSE token ──────────────────────────────────────────────────────────────
   sse: {
-    token: () => request<{ sseToken: string; expiresAt: number }>("/sse/token"),
+    token: (runId?: string) =>
+      request<{ sseToken: string; expiresAt: number }>(
+        runId ? `/sse/token?runId=${encodeURIComponent(runId)}` : "/sse/token"
+      ),
   },
 
   // ── SLA ────────────────────────────────────────────────────────────────────
