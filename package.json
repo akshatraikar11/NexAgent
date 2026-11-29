@@ -1,0 +1,14 @@
+{
+  "name": "nexagent",
+  "private": true,
+  "description": "NexAgent monorepo root (git hooks only)",
+  "scripts": {
+    "prepare": "simple-git-hooks"
+  },
+  "simple-git-hooks": {
+    "pre-commit": "node scripts/gitleaks-precommit.cjs"
+  },
+  "devDependencies": {
+    "simple-git-hooks": "^2.13.0"
+  }
+}
