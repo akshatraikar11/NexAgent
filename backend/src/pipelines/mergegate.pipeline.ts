@@ -9,7 +9,7 @@
  */
 
 import { Step, PipelineContext } from '../orchestrator/types.js';
-import { GitHubMCPConnector } from '../mcp/github.connector.js';
+import { GitHubMCPConnector, GitHubMergeConflictError } from '../mcp/github.connector.js';
 import { SlackMCPConnector } from '../mcp/slack.connector.js';
 import { generateDualLLMResponse } from '../llm/router.js';
 import { scanGuardrails } from '../guardrails/scanner.js';
@@ -61,6 +61,15 @@ export interface MergePreconditions {
 export interface MergeFreshnessCheck {
   ok: boolean;
   reason?: string;
+}
+
+function isMergeConflictError(err: unknown): boolean {
+  if (err instanceof GitHubMergeConflictError) return true;
+  if (typeof err === 'object' && err !== null && (err as { status?: number }).status === 409) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  return /\b409\b|head.*sha.*(changed|mismatch)|head branch was modified/i.test(msg);
 }
 
 /**
@@ -369,9 +378,9 @@ export const MERGEGATE_STEPS: Step[] = [
       let isAutoResolve = ctx.decision === 'AUTO_RESOLVE';
       let wouldAutoMerge = isAutoResolve;
       const isRealMerge = process.env.MOCK_MODE !== 'true' && mode === 'auto';
+      const evaluatedSha = (ctx.metadata['evaluatedHeadSha'] as string | undefined) ?? pr.headSha;
 
       if (isAutoResolve && isRealMerge) {
-        const evaluatedSha = (ctx.metadata['evaluatedHeadSha'] as string | undefined) ?? pr.headSha;
         const fresh = await githubConnector.getPR(pr.prNumber);
         const freshness = verifyMergeFreshness(
           { headSha: evaluatedSha, ciStatus: pr.ciStatus },
@@ -407,31 +416,49 @@ export const MERGEGATE_STEPS: Step[] = [
           commentResult,
           slackResult,
         };
-      } else if (isAutoResolve) {
-        wouldAutoMerge = false;
-        const mergeResult = await githubConnector.mergePR(pr.prNumber, 'squash');
-        const slackResult = await slackConnector.postMessage(
-          '#engineering',
-          `✅ PR #${pr.prNumber} auto-merged by NexAgent MergeGate: "${pr.title}" (CCEP: ${ctx.ccepScore.toFixed(3)}, commit: ${mergeResult.mergeCommit.slice(0, 12)})`
-        );
-        ctx.metadata['wouldAutoMerge'] = false;
-        ctx.stepResults['execute_or_escalate'] = { action: 'PR_AUTO_MERGED', mergeResult, slackResult, mergegateMode: mode };
       } else {
-        const pre = ctx.metadata['mergePreconditions'] as MergePreconditions | undefined;
-        const freshness = ctx.metadata['mergeFreshness'] as MergeFreshnessCheck | undefined;
-        const reason = freshness && !freshness.ok
-          ? `merge freshness failed: ${freshness.reason}`
-          : pre && !pre.allPassed
-            ? `preconditions failed: ${pre.failures.join('; ')}`
-            : `score ${ctx.ccepScore.toFixed(3)} ≥ numeric gate ${ctx.threshold}`;
-        await githubConnector.requestReview(pr.prNumber, ['senior-dev-team']);
-        const slackResult = await slackConnector.postAlert(
-          '#code-review',
-          'HIGH',
-          `👀 PR #${pr.prNumber} escalated for senior review: "${pr.title}" by ${pr.author} (${reason}). Branch: \`${pr.branch}\``
-        );
-        ctx.metadata['wouldAutoMerge'] = false;
-        ctx.stepResults['execute_or_escalate'] = { action: 'PR_ESCALATED_FOR_REVIEW', escalationReason: reason, slackResult, mergegateMode: mode };
+        let mergeResult: { success: boolean; mergeCommit: string } | undefined;
+        if (isAutoResolve) {
+          wouldAutoMerge = false;
+          try {
+            mergeResult = await githubConnector.mergePR(pr.prNumber, 'squash', evaluatedSha);
+          } catch (err) {
+            if (isMergeConflictError(err)) {
+              logger.warn({ err }, `[MERGEGATE] Head SHA changed during merge for PR #${pr.prNumber}; escalating without retry`);
+              ctx.metadata['mergeFreshness'] = { ok: false, reason: 'head SHA changed during merge' };
+              ctx.decision = 'ESCALATE';
+              isAutoResolve = false;
+              wouldAutoMerge = false;
+            } else {
+              throw err;
+            }
+          }
+        }
+
+        if (isAutoResolve && mergeResult) {
+          const slackResult = await slackConnector.postMessage(
+            '#engineering',
+            `✅ PR #${pr.prNumber} auto-merged by NexAgent MergeGate: "${pr.title}" (CCEP: ${ctx.ccepScore.toFixed(3)}, commit: ${mergeResult.mergeCommit.slice(0, 12)})`
+          );
+          ctx.metadata['wouldAutoMerge'] = false;
+          ctx.stepResults['execute_or_escalate'] = { action: 'PR_AUTO_MERGED', mergeResult, slackResult, mergegateMode: mode };
+        } else {
+          const pre = ctx.metadata['mergePreconditions'] as MergePreconditions | undefined;
+          const freshness = ctx.metadata['mergeFreshness'] as MergeFreshnessCheck | undefined;
+          const reason = freshness && !freshness.ok
+            ? `merge freshness failed: ${freshness.reason}`
+            : pre && !pre.allPassed
+              ? `preconditions failed: ${pre.failures.join('; ')}`
+              : `score ${ctx.ccepScore.toFixed(3)} ≥ numeric gate ${ctx.threshold}`;
+          await githubConnector.requestReview(pr.prNumber, ['senior-dev-team']);
+          const slackResult = await slackConnector.postAlert(
+            '#code-review',
+            'HIGH',
+            `👀 PR #${pr.prNumber} escalated for senior review: "${pr.title}" by ${pr.author} (${reason}). Branch: \`${pr.branch}\``
+          );
+          ctx.metadata['wouldAutoMerge'] = false;
+          ctx.stepResults['execute_or_escalate'] = { action: 'PR_ESCALATED_FOR_REVIEW', escalationReason: reason, slackResult, mergegateMode: mode };
+        }
       }
 
       try {

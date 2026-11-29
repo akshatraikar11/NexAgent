@@ -15,6 +15,18 @@ import {
 } from './mock-data/github.mock.js';
 import { logger } from '../utils/logger.js';
 
+/** Thrown when GitHub rejects a merge with HTTP 409 because the PR head SHA moved. */
+export class GitHubMergeConflictError extends Error {
+  public readonly status = 409;
+
+  constructor(prNumber: number, expectedSha?: string, details?: string) {
+    super(
+      `GitHub merge HTTP 409 for PR #${prNumber}${expectedSha ? ` (expected sha: ${expectedSha})` : ''}${details ? `: ${details}` : ''}`
+    );
+    this.name = 'GitHubMergeConflictError';
+  }
+}
+
 /**
  * GitHubMCPConnector
  * Priority: 1. Real GitHub REST API (GITHUB_TOKEN) → 2. MCP stdio → 3. Mock
@@ -259,15 +271,29 @@ export class GitHubMCPConnector {
     }
   }
 
-  public async mergePR(prNumber: number, method: 'squash' | 'merge' | 'rebase' = 'squash'): Promise<{ success: boolean; mergeCommit: string }> {
+  public async mergePR(
+    prNumber: number,
+    method: 'squash' | 'merge' | 'rebase' = 'squash',
+    expectedHeadSha?: string
+  ): Promise<{ success: boolean; mergeCommit: string }> {
     if (this.useRealHttp) {
       try {
+        const payload: { merge_method: 'squash' | 'merge' | 'rebase'; sha?: string } = {
+          merge_method: method,
+        };
+        if (expectedHeadSha !== undefined) {
+          payload.sha = expectedHeadSha;
+        }
         const res = await fetch(`https://api.github.com/repos/${this.ghRepo}/pulls/${prNumber}/merge`, {
           method: 'PUT',
           headers: this.ghHeaders(),
-          body: JSON.stringify({ merge_method: method }),
+          body: JSON.stringify(payload),
           signal: AbortSignal.timeout(10000),
         });
+        if (res.status === 409) {
+          const errBody = await res.text();
+          throw new GitHubMergeConflictError(prNumber, expectedHeadSha, errBody);
+        }
         if (!res.ok) {
           const errBody = await res.text();
           throw new Error(`GitHub merge HTTP ${res.status}: ${errBody}`);
@@ -276,6 +302,9 @@ export class GitHubMCPConnector {
         logger.info(`[MCP-GITHUB] Real HTTP: successfully merged PR #${prNumber} (sha: ${data.sha})`);
         return { success: true, mergeCommit: data.sha };
       } catch (err) {
+        if (err instanceof GitHubMergeConflictError) {
+          throw err;
+        }
         logger.warn({ err }, '[MCP-GITHUB] Real HTTP mergePR failed, falling back to mock');
       }
     }
