@@ -94,7 +94,7 @@ export async function executeHostRemediation(
   ticketDescription: string
 ): Promise<HostRemediationResult> {
   const start = Date.now();
-  const platform = os.platform();
+  const platform = process.platform;
   const commandLogs: string[] = [];
   const actionsTaken: string[] = [];
   const errors: string[] = [];

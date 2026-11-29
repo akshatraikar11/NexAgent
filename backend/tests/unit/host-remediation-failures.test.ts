@@ -13,6 +13,7 @@ import { executeHostRemediation, isNetworkOrVpnTicket } from '../../src/agency/h
 describe('Host Remediation — Safe Verification and Failure Path Diagnostics', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
   });
 
   it('keyword filter rejects loose "connection" without network/vpn context', () => {
@@ -147,5 +148,13 @@ describe('Host Remediation — Safe Verification and Failure Path Diagnostics', 
     expect(result.verificationPassed).toBe(false);
     expect(result.summary).toContain('UNVERIFIED');
     expect(result.errors.length).toBeGreaterThan(0);
+  });
+  it('returns NOT_SUPPORTED on non-win32 platform', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    const result = await executeHostRemediation('VPN connection issues', 'DNS resolver reset');
+    expect(result.serviceStatus).toBe('NOT_SUPPORTED');
+    expect(result.verificationPassed).toBe(false);
+    expect(result.summary).toContain('NOT_SUPPORTED');
+    expect(result.errors.some(e => e.includes('Windows-only') || e.includes('not implemented'))).toBe(true);
   });
 });

@@ -1,3 +1,4 @@
+process.env.MOCK_MODE = 'true';
 /**
  * NexAgent Full Platform Demo — runs all 6 workflows + loads all 4 evaluations.
  * Usage: MOCK_MODE=true NODE_ENV=production npx tsx scripts/demo_all_workflows.ts
