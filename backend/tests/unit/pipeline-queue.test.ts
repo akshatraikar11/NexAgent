@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { PipelineQueueService } from '../../src/orchestrator/queue/pipeline-queue.service.js';
 import { PipelineContext } from '../../src/orchestrator/types.js';
+import { getPipelinePriority, PIPELINE_PRIORITIES } from '../../src/orchestrator/queue/priorities.js';
 
 describe('System Design: Enterprise Pipeline Queue & DLQ (Dead Letter Queue)', () => {
   let queueService: PipelineQueueService;
@@ -78,6 +79,16 @@ describe('System Design: Enterprise Pipeline Queue & DLQ (Dead Letter Queue)', (
     const replayed = queueService.replayFromDLQ(job.id);
     expect(replayed).toBeDefined();
     expect(queueService.getDLQLength()).toBe(0);
+  });
+
+  it('correctly maps pipeline types to priority tiers', () => {
+    expect(getPipelinePriority('INCIDENT_RESPONSE')).toBe(1);
+    expect(getPipelinePriority('CI_TRIAGE')).toBe(2);
+    expect(getPipelinePriority('BUILD_DEPLOY')).toBe(2);
+    expect(getPipelinePriority('TICKET_TRIAGE')).toBe(3);
+    expect(getPipelinePriority('MERGEGATE')).toBe(3);
+    expect(getPipelinePriority('KB_SELF_LEARNING')).toBe(4);
+    expect(getPipelinePriority('UNKNOWN_TYPE')).toBe(3);
   });
 });
 

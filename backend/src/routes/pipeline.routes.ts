@@ -4,12 +4,20 @@ import { prisma } from '../db/client.js';
 import { RunPipelineInputSchema } from '../schemas/pipeline.schema.js';
 import { getPipelineSteps } from '../orchestrator/registry.js';
 import { runPipeline } from '../orchestrator/runner.js';
-import { PipelineContext } from '../orchestrator/types.js';
+import { PipelineContext, PipelineType } from '../orchestrator/types.js';
 import { authenticateJWT, AuthenticatedRequest } from '../middleware/auth.js';
 import { config } from '../config/index.js';
 import { DEFAULT_CCEP_THRESHOLD, MERGEGATE_THRESHOLD } from '../ccep/constants.js';
+import { pipelineQueue } from '../orchestrator/queue/pipeline-queue.service.js';
+import { getPipelinePriority } from '../orchestrator/queue/priorities.js';
 
 export const pipelineRouter = Router();
+
+// Register asynchronous worker processor on the enterprise Priority Queue
+pipelineQueue.registerWorker(async (job) => {
+  const steps = getPipelineSteps(job.pipelineType as PipelineType);
+  await runPipeline(steps, job.data);
+});
 
 // Fix #12 Medium — rate limit pipeline execution to prevent LLM cost exhaustion
 // Each user limited to 30 pipeline runs per 10 minutes
@@ -83,13 +91,12 @@ pipelineRouter.post('/run', authenticateJWT, pipelineLimiter, async (req: Authen
       metadata: input.metadata || {},
     };
 
-    // 2. Fire pipeline in background — do NOT await before responding
-    setImmediate(async () => {
-      try {
-        await runPipeline(steps, initialContext);
-      } catch (_) {
-        // errors are handled inside runPipeline and written to DB
-      }
+    // 2. Enqueue pipeline job into Enterprise Priority Queue with priority scheduling
+    const jobPriority = getPipelinePriority(input.pipelineType);
+
+    await pipelineQueue.enqueue(input.pipelineType, initialContext, {
+      priority: jobPriority,
+      maxRetries: 3,
     });
 
     // 3. Return runId immediately so client can connect SSE before steps start
@@ -152,3 +159,36 @@ pipelineRouter.get('/:runId', authenticateJWT, async (req: AuthenticatedRequest,
     next(error);
   }
 });
+
+/**
+ * GET /pipelines/queue/status
+ * Telemetry endpoint for Priority Queue depth and active worker concurrency.
+ */
+pipelineRouter.get('/queue/status', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
+  res.json(pipelineQueue.getQueueStatus());
+});
+
+/**
+ * GET /pipelines/queue/dlq
+ * Dead Letter Queue inspection for failed pipelines.
+ */
+pipelineRouter.get('/queue/dlq', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
+  res.json({
+    count: pipelineQueue.getDLQLength(),
+    records: pipelineQueue.getDLQRecords(),
+  });
+});
+
+/**
+ * POST /pipelines/queue/dlq/:jobId/replay
+ * Replay a dead-lettered job with Priority 1.
+ */
+pipelineRouter.post('/queue/dlq/:jobId/replay', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
+  const replayed = pipelineQueue.replayFromDLQ(String(req.params.jobId));
+  if (!replayed) {
+    res.status(404).json({ error: 'NOT_FOUND', message: 'DLQ job not found or already replayed' });
+    return;
+  }
+  res.json({ message: 'Job re-enqueued for priority execution', job: replayed });
+});
+
