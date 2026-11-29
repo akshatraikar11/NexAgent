@@ -330,8 +330,8 @@ Override actions require `ADMIN` role (enforced on backend with `requireRole('AD
 **9. CI Triage / Build-Deploy flakiness signals need history.**
 `computeFlakinessScore()` / `computeTransienceScore()` need at least 5 recorded runs. Before that they fall back to a documented cold-start prior.
 
-**10. Host remediation is Windows-only and runs real PowerShell commands.**
-On VPN/DNS/network tickets, `executeHostRemediation()` runs real PowerShell (RasMan query, DNS flush, gateway ping). Each command has a 5-second timeout. On Unix/macOS, the function returns `executed:false / NOT_SUPPORTED`. The `verificationPassed` flag in the result drives downstream decisions — if false, the pipeline records `AUTO_RESOLVE_FAILED_VERIFICATION` and escalates to a human rather than claiming success.
+**10. Host remediation architecture & limitations:**
+Host diagnostic and remediation runs via the `RemediationExecutor` interface (`LocalServerExecutor`, `MockExecutor`, and `AgentExecutor`). In mock/test mode, `MockExecutor` provides deterministic execution. `LocalServerExecutor` executes static, allowlisted diagnostic commands (`FLUSH_DNS`, `CHECK_VPN_SERVICE`, `CHECK_NETWORK_ADAPTER`, `TEST_GATEWAY_CONNECTIVITY`) on the local backend host (Windows PowerShell only; returns `NOT_SUPPORTED` on Linux/macOS). In an enterprise production deployment, remediation must NOT run on the backend application server; instead, `AgentExecutor` specifies the MDM/workstation-agent contract (Intune/Jamf/workstation daemon with mTLS) to dispatch actions to employee endpoints. No arbitrary ticket text or parameters are ever interpolated into shell commands. If remediation verification fails or errors out, the pipeline records `AUTO_RESOLVE_FAILED_VERIFICATION` and escalates to a human.
 
 ---
 

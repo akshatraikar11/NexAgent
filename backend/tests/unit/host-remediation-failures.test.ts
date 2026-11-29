@@ -8,7 +8,13 @@ vi.mock('child_process', () => {
 });
 
 import { exec } from 'child_process';
-import { executeHostRemediation, isNetworkOrVpnTicket } from '../../src/agency/host-remediation.js';
+import {
+  executeHostRemediation,
+  isNetworkOrVpnTicket,
+  MockExecutor,
+  LocalServerExecutor,
+  AgentExecutor,
+} from '../../src/agency/host-remediation.js';
 
 describe('Host Remediation — Safe Verification and Failure Path Diagnostics', () => {
   beforeEach(() => {
@@ -156,5 +162,34 @@ describe('Host Remediation — Safe Verification and Failure Path Diagnostics', 
     expect(result.verificationPassed).toBe(false);
     expect(result.summary).toContain('NOT_SUPPORTED');
     expect(result.errors.some(e => e.includes('Windows-only') || e.includes('not implemented'))).toBe(true);
+  });
+});
+
+describe('RemediationExecutor Implementations & Security Allowlist', () => {
+  it('MockExecutor succeeds for allowlisted actions and reports verified outcome', async () => {
+    const executor = new MockExecutor();
+    const result = await executor.run('FLUSH_DNS', 'laptop-99');
+    expect(result.executed).toBe(true);
+    expect(result.verificationPassed).toBe(true);
+    expect(result.summary).toContain('VERIFIED');
+    expect(result.commandLogs.some(l => l.includes('FLUSH_DNS'))).toBe(true);
+  });
+
+  it('MockExecutor rejects disallowed or injected actions', async () => {
+    const executor = new MockExecutor();
+    await expect(executor.run('DROP_TABLE_USERS')).rejects.toThrow('is not allowed');
+    await expect(executor.run('FLUSH_DNS; rm -rf /')).rejects.toThrow('is not allowed');
+  });
+
+  it('LocalServerExecutor rejects disallowed actions', async () => {
+    const executor = new LocalServerExecutor();
+    await expect(executor.run('MALICIOUS_SHELL_COMMAND')).rejects.toThrow('is not allowed');
+  });
+
+  it('AgentExecutor throws NotImplemented with descriptive MDM/workstation contract', async () => {
+    const executor = new AgentExecutor();
+    await expect(executor.run('NETWORK_DIAGNOSTIC_AND_REMEDIATION', 'dev-laptop-42')).rejects.toThrow(
+      'NotImplemented: Endpoint-agent / MDM execution is not implemented in this demo'
+    );
   });
 });

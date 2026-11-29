@@ -12,7 +12,7 @@ import { loadCCEPWeights } from '../ccep/weights.js';
 import { getHistoricalErrorRate, getActionReversibilityWeight, resolveCategory } from '../ccep/signals.js';
 import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
-import { isNetworkOrVpnTicket, executeHostRemediation } from '../agency/host-remediation.js';
+import { isNetworkOrVpnTicket, getRemediationExecutor, RemediationResult } from '../agency/host-remediation.js';
 import { sseManager } from '../sse/manager.js';
 import { config } from '../config/index.js';
 
@@ -25,6 +25,7 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
     tool: 'jira_mcp',
     action: 'get_issue',
     maxRetries: 3,
+    dependsOn: [],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const issueKey = ctx.externalTicketId || ctx.ticketId || 'JIRA-101';
       const issue = await jiraConnector.getIssue(issueKey);
@@ -60,6 +61,7 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
     tool: 'agency_itil',
     action: 'impact_urgency_matrix',
     maxRetries: 3,
+    dependsOn: ['fetch_ticket'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const classification = classifyIncidentSeverity(
         ctx.ticketTitle || '',
@@ -76,6 +78,7 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
     tool: 'chromadb',
     action: 'similarity_search',
     maxRetries: 3,
+    dependsOn: ['fetch_ticket'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const queryText = `${ctx.ticketTitle || ''} ${ctx.ticketDescription || ''}`;
       const matches = await chromaKBClient.searchKB(queryText, 3);
@@ -91,6 +94,7 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
     tool: 'llm_router',
     action: 'generate',
     maxRetries: 3,
+    dependsOn: ['classify_itil', 'search_kb'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       // Fix #7 — pre-screen user input before it reaches the LLM
       const screened = screenTicketInput(ctx.ticketTitle || '', ctx.ticketDescription || '');
@@ -124,6 +128,7 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
     tool: 'guardrails',
     action: 'scan',
     maxRetries: 3,
+    dependsOn: ['generate_response'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const combinedText = `${ctx.ticketTitle || ''} ${ctx.ticketDescription || ''} ${ctx.llmResponse || ''}`;
       const scan = scanGuardrails(combinedText);
@@ -141,6 +146,7 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
     tool: 'ccep_engine',
     action: 'score',
     maxRetries: 3,
+    dependsOn: ['run_guardrails'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const weights = loadCCEPWeights();
       const categoryLookup = ctx.categoryId || ctx.category;
@@ -204,6 +210,7 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
     tool: 'dispatcher',
     action: 'decide',
     maxRetries: 3,
+    dependsOn: ['ccep_evaluate'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const isAutoResolve = ctx.decision === 'AUTO_RESOLVE';
 
@@ -211,12 +218,13 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
         // Fix #9 — redact PII from LLM response before posting to Slack
         const safeResponse = redactPIIFromText(ctx.llmResponse || '').slice(0, 300);
 
-        // Real host diagnostic & remediation on the live machine
-        let liveHostTelemetry: Awaited<ReturnType<typeof executeHostRemediation>> | undefined = undefined;
+        // Host diagnostic & remediation via RemediationExecutor
+        let liveHostTelemetry: RemediationResult | undefined = undefined;
         if (isNetworkOrVpnTicket(ctx.ticketTitle, ctx.ticketDescription, ctx.category)) {
           try {
-            logger.info(`[TICKET_TRIAGE] Executing live host remediation for ticket: ${ctx.ticketTitle}`);
-            liveHostTelemetry = await executeHostRemediation(ctx.ticketTitle || '', ctx.ticketDescription || '');
+            logger.info(`[TICKET_TRIAGE] Executing host remediation for ticket: ${ctx.ticketTitle}`);
+            const executor = getRemediationExecutor();
+            liveHostTelemetry = await executor.run('NETWORK_DIAGNOSTIC_AND_REMEDIATION', ctx.ticketTitle || ctx.externalTicketId);
             ctx.metadata['liveHostTelemetry'] = liveHostTelemetry;
 
             // Broadcast real-time execution log over SSE
