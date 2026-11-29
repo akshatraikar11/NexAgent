@@ -209,6 +209,7 @@ export class GitHubMCPConnector {
           filesChanged: pr.changed_files, additions: pr.additions, deletions: pr.deletions,
           reviewsRequired: 1, ciStatus, riskLevel: touchedModules.some(m => m.includes('auth') || m.includes('pay')) ? 'high' : 'low',
           touchedModules, description: pr.body ?? '', createdAt: new Date().toISOString(),
+          headSha: pr.head.sha,
         };
       } catch (err) {
         logger.warn({ err }, '[MCP-GITHUB] Real HTTP PR failed, falling back');
@@ -225,7 +226,37 @@ export class GitHubMCPConnector {
         logger.warn({ err }, '[MCP-GITHUB] MCP PR failed, using mock');
       }
     }
-    return MOCK_PRS[key] ?? { ...MOCK_PR_DEFAULT, prNumber: Number(prIdentifier) };
+    return MOCK_PRS[key] ?? { ...MOCK_PR_DEFAULT, prNumber: Number(prIdentifier), headSha: MOCK_PR_DEFAULT.headSha };
+  }
+
+  public async commentOnPR(prNumber: number, body: string): Promise<{ success: boolean; commentId: string }> {
+    if (this.useRealHttp) {
+      try {
+        const res = await fetch(`https://api.github.com/repos/${this.ghRepo}/issues/${prNumber}/comments`, {
+          method: 'POST',
+          headers: this.ghHeaders(),
+          body: JSON.stringify({ body }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!res.ok) throw new Error(`GitHub comment HTTP ${res.status}`);
+        const data = await res.json() as { id: number };
+        logger.info(`[MCP-GITHUB] Real HTTP: commented on PR #${prNumber}`);
+        return { success: true, commentId: String(data.id) };
+      } catch (err) {
+        logger.warn({ err }, '[MCP-GITHUB] Real HTTP commentOnPR failed, falling back');
+      }
+    }
+    await this.ensureConnected();
+    if (this.useMock) {
+      return { success: true, commentId: `mock-comment-${prNumber}` };
+    }
+    try {
+      await this.client!.callTool({ name: 'create_issue_comment', arguments: { prNumber, body } });
+      return { success: true, commentId: `mcp-comment-${prNumber}` };
+    } catch (error) {
+      logger.warn({ err: error }, '[MCP-GITHUB] commentOnPR failed, using MOCK');
+      return { success: true, commentId: `mock-comment-${prNumber}` };
+    }
   }
 
   public async mergePR(prNumber: number, method: 'squash' | 'merge' | 'rebase' = 'squash'): Promise<{ success: boolean; mergeCommit: string }> {

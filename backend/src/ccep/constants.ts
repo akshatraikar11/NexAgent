@@ -60,3 +60,38 @@ export const DEFAULT_CCEP_THRESHOLD = 0.32;
  * Therefore, MergeGate operates seamlessly under the universal threshold θ = 0.32.
  */
 export const MERGEGATE_THRESHOLD = DEFAULT_CCEP_THRESHOLD;
+
+export type MergegateMode = 'recommend' | 'auto';
+
+/**
+ * MERGEGATE_MODE — whether execute_or_escalate may call GitHub merge.
+ *
+ * Default: `auto` when MOCK_MODE=true (mock merge only, keeps demo/tests intact),
+ * `recommend` otherwise (and always when NODE_ENV=production unless explicitly set).
+ * Override with MERGEGATE_MODE=recommend|auto.
+ */
+export function getMergegateMode(env: NodeJS.ProcessEnv = process.env): MergegateMode {
+  const explicit = (env.MERGEGATE_MODE ?? '').trim().toLowerCase();
+  if (explicit === 'recommend' || explicit === 'auto') return explicit;
+  if (env.NODE_ENV === 'production' && env.MOCK_MODE !== 'true') return 'recommend';
+  return env.MOCK_MODE === 'true' ? 'auto' : 'recommend';
+}
+
+const DEFAULT_PROTECTED_BRANCHES = ['release', 'production', 'hotfix'];
+
+/**
+ * Protected target branches for MergeGate auto-merge.
+ * Mock mode: release/production/hotfix (existing demo behaviour; `main` is allowed).
+ * Live mode: those plus `main` and `master`. Full override via MERGEGATE_PROTECTED_BRANCHES.
+ */
+export function getProtectedBranches(env: NodeJS.ProcessEnv = process.env): string[] {
+  if (env.MERGEGATE_PROTECTED_BRANCHES) {
+    return env.MERGEGATE_PROTECTED_BRANCHES.split(',')
+      .map((b) => b.trim().toLowerCase())
+      .filter(Boolean);
+  }
+  if (env.MOCK_MODE !== 'true') {
+    return [...DEFAULT_PROTECTED_BRANCHES, 'main', 'master'];
+  }
+  return [...DEFAULT_PROTECTED_BRANCHES];
+}

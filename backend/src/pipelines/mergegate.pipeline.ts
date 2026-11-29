@@ -19,6 +19,8 @@ import { getActionReversibilityWeight } from '../ccep/signals.js';
 import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
 import { config } from '../config/index.js';
+import { screenTicketInput } from '../guardrails/pre-llm-screen.js';
+import { getMergegateMode, getProtectedBranches } from '../ccep/constants.js';
 
 const githubConnector = new GitHubMCPConnector();
 const slackConnector = new SlackMCPConnector();
@@ -34,27 +36,54 @@ const HIGH_RISK_MODULES = ['payments/', 'billing/', 'auth/', 'security/', 'api/c
  * gate is a *second, independent* condition that runs only after all of these
  * pass (see MERGEGATE_THRESHOLD).
  *
- * `protectedBranches` deliberately excludes `main`: MergeGate is the gate that
- * governs `main`, so branch protection there is expressed by the preconditions
- * themselves. Repos that also protect `main` at the Git level can add it via
- * MERGEGATE_PROTECTED_BRANCHES, and MergeGate will then refuse to auto-merge.
+ * Live mode (`MOCK_MODE` not true) also protects `main` and `master`.
+ * Override the entire list with MERGEGATE_PROTECTED_BRANCHES.
  */
 export const MERGEGATE_PRECONDITIONS = {
   maxFilesChanged: 20,
   maxChangedLines: 500,
-  protectedBranches: (process.env.MERGEGATE_PROTECTED_BRANCHES
-    ? process.env.MERGEGATE_PROTECTED_BRANCHES.split(',').map((b) => b.trim().toLowerCase()).filter(Boolean)
-    : ['release', 'production', 'hotfix'])
-} as const;
+  get protectedBranches(): string[] {
+    return getProtectedBranches();
+  },
+};
 
 export interface MergePreconditions {
   requiredChecksGreen: boolean;
   zeroGuardrailFlags: boolean;
   boundedDiffSize: boolean;
   targetBranchUnprotected: boolean;
+  inputPassedPreLlmScreen: boolean;
   allPassed: boolean;
   failures: string[];
   effectiveGuardrailFlagCount: number;
+}
+
+export interface MergeFreshnessCheck {
+  ok: boolean;
+  reason?: string;
+}
+
+/**
+ * Fail-closed TOCTOU check before a real (non-mock) merge.
+ * Head SHA must still equal the SHA that was evaluated, and required checks must still be green.
+ */
+export function verifyMergeFreshness(
+  evaluated: { headSha?: string; ciStatus?: string },
+  fresh: { headSha?: string; ciStatus?: string }
+): MergeFreshnessCheck {
+  if (!evaluated.headSha || !fresh.headSha) {
+    return { ok: false, reason: 'missing head SHA for merge freshness check' };
+  }
+  if (evaluated.headSha !== fresh.headSha) {
+    return {
+      ok: false,
+      reason: `head SHA changed since evaluation (${evaluated.headSha.slice(0, 12)} → ${fresh.headSha.slice(0, 12)})`,
+    };
+  }
+  if (fresh.ciStatus !== 'success') {
+    return { ok: false, reason: `required checks no longer green (ciStatus=${fresh.ciStatus ?? 'unknown'})` };
+  }
+  return { ok: true };
 }
 
 /**
@@ -69,6 +98,7 @@ export function evaluateMergePreconditions(ctx: PipelineContext): MergePrecondit
 
   const touchesHighRisk = ctx.metadata['touchesHighRisk'] as boolean | undefined;
   const diffScan = ctx.metadata['diffGuardrailScan'] as { flagCount?: number } | undefined;
+  const injectionDetected = Boolean(ctx.metadata['injectionDetected'] || ctx.metadata['preScreenRedacted']);
 
   // run_guardrails overwrites ctx.guardrailFlagCount, so re-add the diff scan's
   // flags from metadata. High-risk modules carry a forced floor of 2 flags — the
@@ -90,17 +120,21 @@ export function evaluateMergePreconditions(ctx: PipelineContext): MergePrecondit
       (b) => baseBranch === b || baseBranch.startsWith(`${b}/`) || baseBranch.startsWith(`${b}-`)
     );
 
+  const inputPassedPreLlmScreen = !injectionDetected;
+
   const failures: string[] = [];
   if (!requiredChecksGreen) failures.push(`required checks not green (ciStatus=${pr?.ciStatus ?? 'unknown'})`);
   if (!zeroGuardrailFlags) failures.push(`${effectiveGuardrailFlagCount} guardrail flag(s) present`);
   if (!boundedDiffSize) failures.push(`diff out of bounds (${pr?.filesChanged ?? '?'} files, ${changedLines} lines)`);
   if (!targetBranchUnprotected) failures.push(`target branch '${pr?.baseBranch ?? '?'}' is protected`);
+  if (!inputPassedPreLlmScreen) failures.push('PR title/body failed pre-llm-screen (prompt injection)');
 
   return {
     requiredChecksGreen,
     zeroGuardrailFlags,
     boundedDiffSize,
     targetBranchUnprotected,
+    inputPassedPreLlmScreen,
     allPassed: failures.length === 0,
     failures,
     effectiveGuardrailFlagCount,
@@ -117,7 +151,14 @@ export const MERGEGATE_STEPS: Step[] = [
       const prIdentifier = (ctx.metadata?.['prNumber'] as string) || 'PR-42';
       const pr = await githubConnector.getPR(prIdentifier);
 
-      ctx.ticketTitle = `PR #${pr.prNumber}: ${pr.title}`;
+      const screened = screenTicketInput(pr.title, pr.description);
+      if (screened.wasRedacted) {
+        logger.warn(`[MERGEGATE] Pre-LLM screen blocked untrusted PR #${pr.prNumber} title/body`);
+        ctx.metadata['preScreenRedacted'] = true;
+        ctx.metadata['injectionDetected'] = true;
+      }
+
+      ctx.ticketTitle = `PR #${pr.prNumber}: ${screened.title}`;
       ctx.ticketDescription = [
         `Author: ${pr.author}`,
         `Branch: ${pr.branch} → ${pr.baseBranch}`,
@@ -125,9 +166,10 @@ export const MERGEGATE_STEPS: Step[] = [
         `CI Status: ${pr.ciStatus}`,
         `Risk: ${pr.riskLevel}`,
         `Modules: ${pr.touchedModules.join(', ')}`,
-        `Description: ${pr.description}`,
+        `Description: ${screened.description}`,
       ].join(' | ');
-      ctx.metadata['pr'] = pr;
+      ctx.metadata['pr'] = { ...pr, title: screened.title, description: screened.description };
+      ctx.metadata['evaluatedHeadSha'] = pr.headSha;
 
       // Check if any touched module is in the high-risk list
       const touchesHighRisk = pr.touchedModules.some((mod) =>
@@ -151,6 +193,23 @@ export const MERGEGATE_STEPS: Step[] = [
         ciStatus: string; riskLevel: string; touchedModules: string[]; description: string;
       };
       const touchesHighRisk = ctx.metadata['touchesHighRisk'] as boolean;
+      const injectionDetected = Boolean(ctx.metadata['injectionDetected']);
+
+      // Untrusted title/body must never reach the LLM.
+      if (injectionDetected) {
+        ctx.llmResponse = 'ESCALATE: PR title/body failed pre-llm-screen (prompt injection).';
+        ctx.modelConfidence = 0.05;
+        ctx.geminiConfidence = 0;
+        ctx.groqConfidence = 0;
+        ctx.cosineSimilarity = 1;
+        ctx.dualModelAgreed = true;
+        ctx.stepResults['assess_risk'] = {
+          skippedLlm: true,
+          reason: 'pre-llm-screen',
+          touchesHighRisk,
+        };
+        return ctx;
+      }
 
       // Fetch actual diff and scan it for secrets/PII/injection patterns
       const prIdentifier = (ctx.metadata?.['prNumber'] as string) || pr.prNumber;
@@ -303,28 +362,76 @@ export const MERGEGATE_STEPS: Step[] = [
     action: 'decide',
     maxRetries: 3,
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
-      const pr = ctx.metadata['pr'] as { prNumber: number; title: string; author: string; branch: string };
-      const isAutoResolve = ctx.decision === 'AUTO_RESOLVE';
+      const pr = ctx.metadata['pr'] as {
+        prNumber: number; title: string; author: string; branch: string; headSha?: string; ciStatus?: string;
+      };
+      const mode = getMergegateMode();
+      let isAutoResolve = ctx.decision === 'AUTO_RESOLVE';
+      let wouldAutoMerge = isAutoResolve;
+      const isRealMerge = process.env.MOCK_MODE !== 'true' && mode === 'auto';
 
-      if (isAutoResolve) {
+      if (isAutoResolve && isRealMerge) {
+        const evaluatedSha = (ctx.metadata['evaluatedHeadSha'] as string | undefined) ?? pr.headSha;
+        const fresh = await githubConnector.getPR(pr.prNumber);
+        const freshness = verifyMergeFreshness(
+          { headSha: evaluatedSha, ciStatus: pr.ciStatus },
+          { headSha: fresh.headSha, ciStatus: fresh.ciStatus }
+        );
+        ctx.metadata['mergeFreshness'] = freshness;
+        if (!freshness.ok) {
+          logger.warn(`[MERGEGATE] Merge freshness failed for PR #${pr.prNumber}: ${freshness.reason}`);
+          ctx.decision = 'ESCALATE';
+          isAutoResolve = false;
+          wouldAutoMerge = false;
+        }
+      }
+
+      if (isAutoResolve && mode === 'recommend') {
+        const breakdown = ctx.signalBreakdown || {};
+        const comment = [
+          `NexAgent MergeGate recommendation (mode=recommend — no merge performed).`,
+          `Would auto-merge: yes`,
+          `CCEP score: ${ctx.ccepScore.toFixed(4)} (threshold ${ctx.threshold})`,
+          `Signal breakdown: ${JSON.stringify(breakdown)}`,
+        ].join('\n');
+        const commentResult = await githubConnector.commentOnPR(pr.prNumber, comment);
+        const slackResult = await slackConnector.postMessage(
+          '#engineering',
+          `💡 PR #${pr.prNumber} would auto-merge (recommend mode). CCEP ${ctx.ccepScore.toFixed(3)}. Breakdown: ${JSON.stringify(breakdown)}`
+        );
+        ctx.metadata['wouldAutoMerge'] = true;
+        ctx.stepResults['execute_or_escalate'] = {
+          action: 'PR_MERGE_RECOMMENDED',
+          wouldAutoMerge: true,
+          mergegateMode: mode,
+          commentResult,
+          slackResult,
+        };
+      } else if (isAutoResolve) {
+        wouldAutoMerge = false;
         const mergeResult = await githubConnector.mergePR(pr.prNumber, 'squash');
         const slackResult = await slackConnector.postMessage(
           '#engineering',
           `✅ PR #${pr.prNumber} auto-merged by NexAgent MergeGate: "${pr.title}" (CCEP: ${ctx.ccepScore.toFixed(3)}, commit: ${mergeResult.mergeCommit.slice(0, 12)})`
         );
-        ctx.stepResults['execute_or_escalate'] = { action: 'PR_AUTO_MERGED', mergeResult, slackResult };
+        ctx.metadata['wouldAutoMerge'] = false;
+        ctx.stepResults['execute_or_escalate'] = { action: 'PR_AUTO_MERGED', mergeResult, slackResult, mergegateMode: mode };
       } else {
         const pre = ctx.metadata['mergePreconditions'] as MergePreconditions | undefined;
-        const reason = pre && !pre.allPassed
-          ? `preconditions failed: ${pre.failures.join('; ')}`
-          : `score ${ctx.ccepScore.toFixed(3)} ≥ numeric gate ${ctx.threshold}`;
+        const freshness = ctx.metadata['mergeFreshness'] as MergeFreshnessCheck | undefined;
+        const reason = freshness && !freshness.ok
+          ? `merge freshness failed: ${freshness.reason}`
+          : pre && !pre.allPassed
+            ? `preconditions failed: ${pre.failures.join('; ')}`
+            : `score ${ctx.ccepScore.toFixed(3)} ≥ numeric gate ${ctx.threshold}`;
         await githubConnector.requestReview(pr.prNumber, ['senior-dev-team']);
         const slackResult = await slackConnector.postAlert(
           '#code-review',
           'HIGH',
           `👀 PR #${pr.prNumber} escalated for senior review: "${pr.title}" by ${pr.author} (${reason}). Branch: \`${pr.branch}\``
         );
-        ctx.stepResults['execute_or_escalate'] = { action: 'PR_ESCALATED_FOR_REVIEW', escalationReason: reason, slackResult };
+        ctx.metadata['wouldAutoMerge'] = false;
+        ctx.stepResults['execute_or_escalate'] = { action: 'PR_ESCALATED_FOR_REVIEW', escalationReason: reason, slackResult, mergegateMode: mode };
       }
 
       try {
@@ -340,7 +447,10 @@ export const MERGEGATE_STEPS: Step[] = [
             guardrailFlagsCount: ctx.guardrailFlagCount,
             normalizedGuardrailScore: ctx.normalizedGuardrailScore,
             actionReversibilityWeight: ctx.actionReversibilityWeight,
-            signalBreakdown: JSON.parse(JSON.stringify(ctx.signalBreakdown || {})),
+            signalBreakdown: JSON.parse(JSON.stringify({
+              ...(ctx.signalBreakdown || {}),
+              wouldAutoMerge,
+            })),
           },
         });
       } catch (err) {
