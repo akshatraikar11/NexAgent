@@ -20,3 +20,4 @@ export function getExecutionMode(env: NodeJS.ProcessEnv = process.env): Executio
   }
   return env.MOCK_MODE === 'true' ? 'auto' : 'shadow';
 }
+

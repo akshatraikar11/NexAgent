@@ -25,3 +25,4 @@ export const PIPELINE_PRIORITIES: Record<PipelineType | string, number> = {
 export function getPipelinePriority(pipelineType: PipelineType | string): number {
   return PIPELINE_PRIORITIES[pipelineType] ?? 3;
 }
+

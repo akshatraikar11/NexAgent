@@ -129,3 +129,4 @@ describe('Config Validation — Fail-Closed Rules', () => {
     }).not.toThrow();
   });
 });
+

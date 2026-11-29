@@ -32,3 +32,4 @@ CREATE INDEX "queue_jobs_status_runAt_idx" ON "queue_jobs"("status", "runAt");
 
 -- CreateIndex
 CREATE INDEX "queue_jobs_priority_runAt_idx" ON "queue_jobs"("priority", "runAt");
+
