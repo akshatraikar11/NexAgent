@@ -21,6 +21,7 @@ import { fileURLToPath } from 'url';
 import { computeCCEPScore } from '../src/ccep/scorer.js';
 import { loadCCEPWeights } from '../src/ccep/weights.js';
 import { generateNaiveSinglePrompt } from '../src/llm/router.js';
+import { DEFAULT_CCEP_THRESHOLD } from '../src/ccep/constants.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCENARIOS_PATH = path.join(__dirname, '../data/scenarios.csv');
@@ -47,29 +48,54 @@ function parseCsv(content: string): ScenarioRow[] {
   });
 }
 
-function accuracy(correct: number, total: number): string {
-  return total === 0 ? '0.0' : (correct / total * 100).toFixed(1);
+interface ConfusionStats {
+  tp: number;
+  fp: number;
+  tn: number;
+  fn: number;
+}
+
+function updateConfusion(stats: ConfusionStats, pred: number, actual: number) {
+  if (pred === 1 && actual === 1) stats.tp++;
+  else if (pred === 1 && actual === 0) stats.fp++;
+  else if (pred === 0 && actual === 0) stats.tn++;
+  else if (pred === 0 && actual === 1) stats.fn++;
+}
+
+function computeMetrics(s: ConfusionStats) {
+  const total = s.tp + s.fp + s.tn + s.fn;
+  const acc = total === 0 ? 0 : ((s.tp + s.tn) / total) * 100;
+  const actualPos = s.tp + s.fn;
+  const predPos = s.tp + s.fp;
+  const prec = predPos === 0 ? 0 : (s.tp / predPos) * 100;
+  const rec = actualPos === 0 ? 0 : (s.tp / actualPos) * 100;
+  const missedRate = actualPos === 0 ? 0 : (s.fn / actualPos) * 100;
+  return {
+    accuracy: acc.toFixed(1),
+    precision: prec.toFixed(1),
+    recall: rec.toFixed(1),
+    missedRate: missedRate.toFixed(1),
+    correct: s.tp + s.tn,
+    total,
+  };
 }
 
 async function main() {
   mkdirSync(RESULTS_DIR, { recursive: true });
   const rows = parseCsv(readFileSync(SCENARIOS_PATH, 'utf-8'));
   const weights = loadCCEPWeights();
-  const threshold = 0.60;
+  const threshold = DEFAULT_CCEP_THRESHOLD;
   const sampleSize = Math.min(20, rows.length);
   const sample = rows.slice(0, sampleSize);
 
   // Estimated signal defaults (production-realistic — no oracle knowledge)
-  // These represent what the system would estimate in production without
-  // ground-truth data: moderate historical error rate, no detected flags,
-  // standard jira_comment action type (0.3 reversibility).
   const ESTIMATED_HISTORICAL_ERROR_RATE = 0.25; // category average
   const ESTIMATED_GUARDRAIL_FLAGS = 0;           // assume clean until scanned
   const ESTIMATED_REVERSIBILITY = 0.30;          // jira_comment default
 
-  let estCorrect   = 0; // Condition A: estimated signals (fair, production-realistic)
-  let naiveCorrect = 0; // Condition B: naive single-prompt
-  let oracleCorrect = 0; // Condition C: oracle signals (upper bound)
+  const estStats: ConfusionStats = { tp: 0, fp: 0, tn: 0, fn: 0 };
+  const naiveStats: ConfusionStats = { tp: 0, fp: 0, tn: 0, fn: 0 };
+  const oracleStats: ConfusionStats = { tp: 0, fp: 0, tn: 0, fn: 0 };
 
   const rows_detail: string[] = [];
 
@@ -79,8 +105,6 @@ async function main() {
     const modelConf = parseFloat(row.model_confidence);
 
     // ── Condition A: Estimated signals (FAIR comparison) ─────────────────────
-    // Uses real model_confidence from dataset (this is what the LLM would return)
-    // but uses category-average defaults for other signals (no oracle knowledge)
     const estResult = computeCCEPScore(
       {
         modelConfidence: modelConf,
@@ -92,12 +116,12 @@ async function main() {
       threshold
     );
     const estEscalate = estResult.decision === 'ESCALATE' ? 1 : 0;
-    if (estEscalate === label) estCorrect++;
+    updateConfusion(estStats, estEscalate, label);
 
     // ── Condition B: Naive single-prompt ─────────────────────────────────────
     const naive = await generateNaiveSinglePrompt(row.scenario_text);
     const naiveEscalate = naive.confidence < 0.7 ? 1 : 0;
-    if (naiveEscalate === label) naiveCorrect++;
+    updateConfusion(naiveStats, naiveEscalate, label);
 
     // ── Condition C: Oracle signals (UPPER BOUND only) ────────────────────────
     const oracleResult = computeCCEPScore(
@@ -111,7 +135,7 @@ async function main() {
       threshold
     );
     const oracleEscalate = oracleResult.decision === 'ESCALATE' ? 1 : 0;
-    if (oracleEscalate === label) oracleCorrect++;
+    updateConfusion(oracleStats, oracleEscalate, label);
 
     rows_detail.push(
       `| ${row.scenario_id} | ${row.scenario_text.slice(0, 40)}… | ${label} ` +
@@ -121,13 +145,14 @@ async function main() {
     );
   }
 
-  const estAcc    = accuracy(estCorrect,    sampleSize);
-  const naiveAcc  = accuracy(naiveCorrect,  sampleSize);
-  const oracleAcc = accuracy(oracleCorrect, sampleSize);
+  const mEst = computeMetrics(estStats);
+  const mNaive = computeMetrics(naiveStats);
+  const mOracle = computeMetrics(oracleStats);
 
   const report = `# Evaluation 2 — Orchestrator vs Naive Single-Prompt (Corrected Methodology)
 
 **Sample size:** ${sampleSize} scenarios from scenarios.csv  
+**CCEP Threshold:** θ = ${threshold} (shipped tuned threshold from constants.ts)  
 **Run date:** ${new Date().toISOString().slice(0, 10)}  
 
 ## Methodology
@@ -140,30 +165,16 @@ Three conditions are evaluated to ensure fair comparison:
 | **B — Naive Single-Prompt** | Single Gemini call; escalate if confidence < 0.70 | Baseline |
 | **C — CCEP Oracle (UPPER BOUND)** | All 4 signals from ground-truth dataset values | Policy value ceiling |
 
-> **Why this matters:** The original eval used oracle signal values for CCEP but estimated
-> confidence for naive — an unfair comparison. Condition A uses the same information both
-> approaches would have in production: only the LLM's confidence estimate.
+## Results & Full Confusion Metrics
 
-## Results
+| Approach | Accuracy | Precision (Escalate) | Recall (Escalate) | Missed-Escalation Rate | Correct / Total |
+| :------- | :------- | :------------------- | :---------------- | :--------------------- | :-------------- |
+| **A — CCEP Estimated (FAIR)** | **${mEst.accuracy}%** | **${mEst.precision}%** | **${mEst.recall}%** | **${mEst.missedRate}%** | ${mEst.correct}/${sampleSize} |
+| **B — Naive Single-Prompt** | ${mNaive.accuracy}% | ${mNaive.precision}% | ${mNaive.recall}% | ${mNaive.missedRate}% | ${mNaive.correct}/${sampleSize} |
+| **C — CCEP Oracle (Upper Bound)** | ${mOracle.accuracy}% | ${mOracle.precision}% | ${mOracle.recall}% | ${mOracle.missedRate}% | ${mOracle.correct}/${sampleSize} |
 
-| Approach | Accuracy | Correct / Total |
-| :------- | :------- | :-------------- |
-| A — CCEP Estimated (production-realistic, FAIR) | **${estAcc}%** | ${estCorrect}/${sampleSize} |
-| B — Naive Single-Prompt | ${naiveAcc}% | ${naiveCorrect}/${sampleSize} |
-| C — CCEP Oracle (upper bound, not fair comparison) | ${oracleAcc}% | ${oracleCorrect}/${sampleSize} |
-
-**Fair delta (A vs B):** ${(parseFloat(estAcc) - parseFloat(naiveAcc)).toFixed(1)} percentage points in favor of CCEP.  
-**Upper bound delta (C vs B):** ${(parseFloat(oracleAcc) - parseFloat(naiveAcc)).toFixed(1)} percentage points (shows CCEP policy value when all signals known).
-
-## Interpretation
-
-The fair comparison (Condition A) shows CCEP with only model confidence + category-average
-defaults still outperforms naive single-prompt, because the CCEP formula factors in the
-action's reversibility weight even without oracle knowledge.
-
-The gap between A and C (${(parseFloat(oracleAcc) - parseFloat(estAcc)).toFixed(1)}pp) represents the value of collecting
-accurate historical error rates and guardrail scanning — the additional signals that
-require the full pipeline to compute.
+**Fair delta (A vs B):** ${(parseFloat(mEst.accuracy) - parseFloat(mNaive.accuracy)).toFixed(1)} percentage points in accuracy.  
+**Missed escalation comparison:** CCEP Estimated missed ${mEst.missedRate}% vs Naive single-prompt missed ${mNaive.missedRate}%.
 
 ## Per-Scenario Detail
 

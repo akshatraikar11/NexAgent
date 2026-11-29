@@ -63,4 +63,13 @@ describe('CCEP Threshold Consistency — Single Source of Truth', () => {
     // When process.env.CCEP_THRESHOLD is unset or set to 0.32
     expect([DEFAULT_CCEP_THRESHOLD, Number(process.env.CCEP_THRESHOLD || DEFAULT_CCEP_THRESHOLD)]).toContain(config.ccepThreshold);
   });
+
+  it('eval_orchestrator_vs_naive.ts imports threshold from constants.ts and avoids magic numbers', () => {
+    const scriptPath = path.resolve(__dirname, '../../scripts/eval_orchestrator_vs_naive.ts');
+    expect(fs.existsSync(scriptPath)).toBe(true);
+    const content = fs.readFileSync(scriptPath, 'utf-8');
+    expect(content).toMatch(/import\s*\{[^}]*DEFAULT_CCEP_THRESHOLD[^}]*\}\s*from\s*['"][^'"]*constants(\.js)?['"]/);
+    expect(content).not.toMatch(/const\s+threshold\s*=\s*0\.60/);
+    expect(content).toMatch(/const\s+threshold\s*=\s*DEFAULT_CCEP_THRESHOLD/);
+  });
 });
