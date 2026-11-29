@@ -162,3 +162,48 @@ analyticsRouter.get('/categories/top', authenticateJWT, async (req: Authenticate
     );
   } catch (err) { next(err); }
 });
+
+// GET /analytics/shadow-agreement — shadow mode agreement rate vs human outcomes
+analyticsRouter.get('/shadow-agreement', authenticateJWT, async (_req: AuthenticatedRequest, res: Response, next) => {
+  try {
+    const shadowDecisions = await prisma.decision.findMany({
+      where: {
+        shadowOutcome: { not: null },
+      },
+      include: {
+        humanOverrides: true,
+      },
+    });
+
+    if (shadowDecisions.length === 0) {
+      return res.json({
+        totalShadowDecisions: 0,
+        agreedCount: 0,
+        agreementRate: null,
+        hasData: false,
+        message: 'No shadow mode decisions recorded yet',
+      });
+    }
+
+    let agreedCount = 0;
+    for (const d of shadowDecisions) {
+      if (d.humanOverrides && d.humanOverrides.length > 0) {
+        const lastOverride = d.humanOverrides[d.humanOverrides.length - 1];
+        if (lastOverride.overriddenDecision === d.shadowOutcome) {
+          agreedCount++;
+        }
+      } else {
+        agreedCount++;
+      }
+    }
+
+    const agreementRate = parseFloat(((agreedCount / shadowDecisions.length) * 100).toFixed(1));
+
+    return res.json({
+      totalShadowDecisions: shadowDecisions.length,
+      agreedCount,
+      agreementRate,
+      hasData: true,
+    });
+  } catch (err) { next(err); }
+});

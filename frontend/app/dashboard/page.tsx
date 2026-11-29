@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { api, type Decision, type Category } from "@/lib/api";
+import { api, type Decision, type Category, type ShadowAgreementSummary } from "@/lib/api";
 import {
   PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip,
   ResponsiveContainer,
@@ -32,6 +32,7 @@ function timeAgo(date: string) {
 export default function DashboardPage() {
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [shadowAgreement, setShadowAgreement] = useState<ShadowAgreementSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -39,9 +40,11 @@ export default function DashboardPage() {
     Promise.all([
       api.decisions.list().catch(() => []),
       api.categories.list().catch(() => []),
-    ]).then(([d, c]) => {
+      api.analytics.shadowAgreement().catch(() => null),
+    ]).then(([d, c, sa]) => {
       setDecisions(d as Decision[]);
       setCategories(c as Category[]);
+      setShadowAgreement(sa as ShadowAgreementSummary | null);
     }).catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
   }, []);
@@ -88,21 +91,68 @@ export default function DashboardPage() {
         {error && <p className="text-destructive text-sm animate-fade-in">{error}</p>}
 
         {/* Metric strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 stagger-in">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 stagger-in">
           {[
             { label: "Total Decisions", value: decisions.length, color: "text-primary" },
             { label: "Auto Resolved", value: autoResolved, color: "text-emerald-600" },
             { label: "Escalated", value: escalated, color: "text-amber-600" },
             { label: "Categories", value: categories.length, color: "text-violet-600" },
+            {
+              label: "Shadow Agreement",
+              value: shadowAgreement?.hasData && shadowAgreement.agreementRate !== null
+                ? `${shadowAgreement.agreementRate}%`
+                : "No data yet",
+              sub: shadowAgreement?.hasData ? `${shadowAgreement.totalShadowDecisions} shadow runs` : "Pending shadow run",
+              color: "text-cyan-600",
+            },
           ].map((m) => (
             <Card key={m.label} className="glass-card-elevated">
               <CardContent className="pt-2">
-                <p className={`text-3xl font-bold font-display ${m.color} metric-glow`}>{loading ? "…" : m.value}</p>
+                <p className={`text-2xl font-bold font-display ${m.color} metric-glow`}>{loading ? "…" : m.value}</p>
                 <p className="text-xs text-muted-foreground mt-1">{m.label}</p>
+                {m.sub && <p className="text-[10px] text-muted-foreground/70">{m.sub}</p>}
               </CardContent>
             </Card>
           ))}
         </div>
+
+        {/* Shadow Mode Telemetry Card */}
+        <Card className="glass-card border-cyan-500/20 bg-cyan-950/5">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <div>
+              <CardTitle className="text-base flex items-center gap-2">
+                <span>Shadow Mode Telemetry</span>
+                <Badge variant="outline" className="text-cyan-500 border-cyan-500/30 text-xs">
+                  {shadowAgreement?.hasData ? "Active" : "Awaiting Data"}
+                </Badge>
+              </CardTitle>
+              <p className="text-xs text-muted-foreground mt-1">
+                Evaluates counterfactual CCEP recommendations vs human outcomes with zero external side effects.
+              </p>
+            </div>
+            <div className="text-right">
+              <span className="text-2xl font-bold font-display text-cyan-500">
+                {shadowAgreement?.hasData && shadowAgreement.agreementRate !== null
+                  ? `${shadowAgreement.agreementRate}%`
+                  : "—"}
+              </span>
+              <p className="text-[11px] text-muted-foreground">Historical Agreement</p>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {shadowAgreement?.hasData ? (
+              <div className="flex gap-6 text-xs text-muted-foreground pt-1">
+                <div>Total Shadow Decisions: <span className="font-semibold text-foreground">{shadowAgreement.totalShadowDecisions}</span></div>
+                <div>Human Agreement Count: <span className="font-semibold text-foreground">{shadowAgreement.agreedCount}</span></div>
+                <div>Status: <span className="text-emerald-500 font-semibold">Live Telemetry Active</span></div>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground italic">
+                No shadow mode decisions recorded yet. Run a pipeline in shadow mode (EXECUTION_MODE=shadow) to record side-effect-free evaluation telemetry.
+              </p>
+            )}
+          </CardContent>
+        </Card>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 stagger-in">
           {/* Decision outcome pie */}

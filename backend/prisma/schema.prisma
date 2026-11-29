@@ -125,6 +125,7 @@ model Decision {
   ccepScore                Float
   threshold                Float
   decision                 DecisionOutcome
+  shadowOutcome            DecisionOutcome?
   modelConfidence          Float
   dualModelAgreed          Boolean         @default(true)
   historicalErrorRate      Float

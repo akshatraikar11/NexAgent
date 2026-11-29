@@ -241,6 +241,7 @@ export const api = {
     trend: () => request<DecisionTrendPoint[]>("/analytics/decisions/trend"),
     stepLatency: () => request<StepLatencyEntry[]>("/analytics/steps/latency"),
     topCategories: () => request<CategoryTopEntry[]>("/analytics/categories/top"),
+    shadowAgreement: () => request<ShadowAgreementSummary>("/analytics/shadow-agreement"),
   },
 };
 
@@ -260,13 +261,22 @@ export interface Ticket {
   decisions?: Decision[];
 }
 
+export interface ShadowAgreementSummary {
+  totalShadowDecisions: number;
+  agreedCount: number;
+  agreementRate: number | null;
+  hasData: boolean;
+  message?: string;
+}
+
 export interface Decision {
   id: string;
   ticketId: string | null;
   pipelineRunId: string;
   ccepScore: number;
   threshold: number;
-  decision: "AUTO_RESOLVE" | "ESCALATE" | "PENDING";
+  decision: "AUTO_RESOLVE" | "ESCALATE" | "PENDING" | "AUTO_RESOLVE_FAILED_VERIFICATION";
+  shadowOutcome?: "AUTO_RESOLVE" | "ESCALATE" | "PENDING" | "AUTO_RESOLVE_FAILED_VERIFICATION" | null;
   modelConfidence: number;
   dualModelAgreed: boolean;
   historicalErrorRate: number;
