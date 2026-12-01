@@ -59,30 +59,27 @@ describe('SSE Streaming Engine - Concurrent Load Test (≥5 Runs)', () => {
 
     expect(results).toHaveLength(5);
 
-    // Verify per-run event ordering and zero dropped events
-    const expectedStepOrder = [
-      'fetch_ticket',
-      'classify_itil',
-      'search_kb',
-      'generate_response',
-      'run_guardrails',
-      'ccep_evaluate',
-      'execute_or_escalate',
-    ];
-
+    // Verify per-run DAG wave completion ordering and zero dropped events:
+    // Wave 1: fetch_ticket, Wave 2 (parallel): classify_itil || search_kb, Waves 3..6: sequential tail
     for (const r of runs) {
       const events = receivedEventsByRun.get(r.runId);
       expect(events).toBeDefined();
-      
+
       // Each step emits at least STARTED and COMPLETED events -> at least 14 events per run
       expect(events!.length).toBeGreaterThanOrEqual(14);
 
-      // Verify that step completion order matches expected sequence
       const completedSteps = events!
         .filter((e) => e.status === 'COMPLETED' && e.stepName !== 'pipeline')
         .map((e) => e.stepName);
 
-      expect(completedSteps).toEqual(expectedStepOrder);
+      expect(completedSteps[0]).toBe('fetch_ticket');
+      expect(completedSteps.slice(1, 3).sort()).toEqual(['classify_itil', 'search_kb']);
+      expect(completedSteps.slice(3)).toEqual([
+        'generate_response',
+        'run_guardrails',
+        'ccep_evaluate',
+        'execute_or_escalate',
+      ]);
     }
 
     // Restore emitEvent

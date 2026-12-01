@@ -7,7 +7,7 @@ import { buildTicketTriagePrompt } from '../agency/prompts.js';
 import { classifyIncidentSeverity } from '../agency/severity.js';
 import { redactPIIFromText } from '../guardrails/scanner.js';
 import { screenTicketInput } from '../guardrails/pre-llm-screen.js';
-import { getHistoricalErrorRate, getActionReversibilityWeight, resolveCategory } from '../ccep/signals.js';
+import { getActionReversibilityWeight } from '../ccep/signals.js';
 import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
 import { isNetworkOrVpnTicket, getRemediationExecutor, RemediationResult } from '../agency/host-remediation.js';
@@ -126,18 +126,10 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
   makeGuardrailStep({ dependsOn: ['generate_response'] }),
   makeCcepEvaluateStep({
     dependsOn: ['run_guardrails'],
-    signals: async (ctx) => {
-      const categoryLookup = ctx.categoryId || ctx.category;
-      let historicalErrorRate = await getHistoricalErrorRate(categoryLookup);
-
-      // Auto-populate ctx.categoryId if matched by name so future overrides link properly
-      if (!ctx.categoryId && categoryLookup) {
-        const cat = await resolveCategory(categoryLookup);
-        if (cat) ctx.categoryId = cat.id;
-      }
-
+    signals: (ctx) => {
       let actionReversibilityWeight = getActionReversibilityWeight(ctx.actionType || 'jira_comment');
       let effectiveConfidence = ctx.modelConfidence;
+      let minErrorRate: number | undefined;
 
       // DEMO_POLICY_OVERRIDES: Hard safety rules for financial/critical categories.
       // Default: FALSE — CCEP formula alone decides.
@@ -149,7 +141,7 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
         const policyTarget = ctx.category === 'BILLING' ? 'BILLING' : 'critical INFRASTRUCTURE';
         logger.info(`[CCEP] Demo policy override ACTIVE for ${policyTarget}: forcing escalation signals`);
 
-        historicalErrorRate = Math.max(historicalErrorRate, ctx.category === 'BILLING' ? 0.70 : 0.65);
+        minErrorRate = ctx.category === 'BILLING' ? 0.70 : 0.65;
         actionReversibilityWeight = Math.max(actionReversibilityWeight, 0.85);
         if (effectiveConfidence > 0.50) {
           effectiveConfidence = Math.min(effectiveConfidence, 0.20);
@@ -160,9 +152,10 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
 
       return {
         confidence: effectiveConfidence,
-        priorErrorRate: historicalErrorRate,
+        priorErrorRate: 0.10,
+        ...(minErrorRate !== undefined ? { minErrorRate } : {}),
         reversibility: actionReversibilityWeight,
-        categoryName: ctx.category,
+        categoryName: ctx.category || 'IT_SUPPORT',
       };
     },
   }),

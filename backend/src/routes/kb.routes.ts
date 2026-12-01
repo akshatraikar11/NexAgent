@@ -108,14 +108,19 @@ kbRouter.get('/analytics', authenticateJWT, async (req: AuthenticatedRequest, re
       .map((e) => ({ id: e.id, content: e.content.slice(0, 80), timesReused: e.timesReused, isOverridden: e.isOverridden }));
 
     // Override rates per category (tacit knowledge signals)
-    const catStats = categories.map((c) => ({
-      id: c.id,
-      name: c.name,
-      totalDecisions: c.totalDecisions,
-      overrideCount: c.overrideCount,
-      overrideRate: c.totalDecisions > 0 ? Number((c.overrideCount / c.totalDecisions).toFixed(4)) : 0,
-      tacitSignalStrength: c.overrideCount > 5 ? 'HIGH' : c.overrideCount > 2 ? 'MEDIUM' : 'LOW',
-    }));
+    const catStats = categories.map((c) => {
+      const clampedRate = c.totalDecisions > 0
+        ? Math.max(0, Math.min(1, c.overrideCount / c.totalDecisions))
+        : 0;
+      return {
+        id: c.id,
+        name: c.name,
+        totalDecisions: c.totalDecisions,
+        overrideCount: c.overrideCount,
+        overrideRate: Number(clampedRate.toFixed(4)),
+        tacitSignalStrength: c.overrideCount > 5 ? 'HIGH' : c.overrideCount > 2 ? 'MEDIUM' : 'LOW',
+      };
+    });
 
     res.json({
       totalEntries: entries.length,

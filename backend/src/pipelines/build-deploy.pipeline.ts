@@ -135,7 +135,8 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
 
       // Low adjusted confidence → LLM + history both say "persistent error" → higher error rate
       const likelyPersistent = (adjustedConfidence ?? 0.5) < 0.4;
-      const historicalErrorRate = likelyPersistent ? 0.55 : 0.30;
+      const priorErrorRate = likelyPersistent ? 0.55 : 0.30;
+      const categoryName = likelyPersistent ? 'BUILD:persistent' : 'BUILD:transient';
 
       // Production deploys are high-reversibility risk
       const actionType = build?.environment === 'production' ? 'prod_deploy' : 'status_change';
@@ -145,8 +146,12 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
 
       return {
         confidence: adjustedConfidence,
-        priorErrorRate: historicalErrorRate,
+        priorErrorRate,
         reversibility: actionReversibilityWeight,
+        categoryName,
+        categoryDescription: likelyPersistent
+          ? 'Build/deploy persistent code or configuration errors'
+          : 'Build/deploy transient infrastructure errors eligible for retry',
       };
     },
   }),

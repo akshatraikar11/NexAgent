@@ -67,18 +67,22 @@ export function computeTimeDecayedSmoothedErrorRate(
   overrides: number,
   totalDecisions: number,
   ageInDays: number,
-  halfLifeDays = 30
+  halfLifeDays = 30,
+  priorMean = SMOOTHING_ALPHA / (SMOOTHING_ALPHA + SMOOTHING_BETA),
+  strength = SMOOTHING_ALPHA + SMOOTHING_BETA
 ): number {
+  const safePrior = Math.max(0, Math.min(1, priorMean));
   if (totalDecisions <= 0) {
-    return computeSmoothedErrorRate(0, 0);
+    return Number(safePrior.toFixed(4));
   }
   const lambda = Math.LN2 / halfLifeDays;
   const decayWeight = Math.exp(-lambda * Math.max(0, ageInDays));
+  const priorAlpha = safePrior * strength;
   const effectiveOverrides = overrides * decayWeight;
   const effectiveDecisions = totalDecisions * decayWeight;
 
-  const smoothed = (effectiveOverrides + SMOOTHING_ALPHA) / (effectiveDecisions + SMOOTHING_ALPHA + SMOOTHING_BETA);
-  return Number(smoothed.toFixed(4));
+  const smoothed = (effectiveOverrides + priorAlpha) / (effectiveDecisions + strength);
+  return Number(Math.max(0, Math.min(1, smoothed)).toFixed(4));
 }
 
 /**
@@ -87,8 +91,11 @@ export function computeTimeDecayedSmoothedErrorRate(
  */
 export function computeWindowedSmoothedErrorRate(
   decisions: Array<{ isOverride: boolean; timestamp?: Date | string }>,
-  windowMs = 14 * 24 * 60 * 60 * 1000
+  windowMs = 14 * 24 * 60 * 60 * 1000,
+  priorMean = SMOOTHING_ALPHA / (SMOOTHING_ALPHA + SMOOTHING_BETA),
+  strength = SMOOTHING_ALPHA + SMOOTHING_BETA
 ): number {
+  const safePrior = Math.max(0, Math.min(1, priorMean));
   const cutoff = Date.now() - windowMs;
   const inWindow = decisions.filter((d) => {
     if (!d.timestamp) return true;
@@ -97,11 +104,137 @@ export function computeWindowedSmoothedErrorRate(
   });
 
   if (inWindow.length === 0) {
-    return computeSmoothedErrorRate(0, 0);
+    return Number(safePrior.toFixed(4));
   }
 
   const overrides = inWindow.filter((d) => d.isOverride).length;
-  return computeSmoothedErrorRate(overrides, inWindow.length);
+  const smoothed = (overrides + safePrior * strength) / (inWindow.length + strength);
+  return Number(Math.max(0, Math.min(1, smoothed)).toFixed(4));
+}
+
+/**
+ * Upserts a Category by name safely (returns null if DB is unavailable).
+ */
+export async function ensureCategory(name: string, description?: string) {
+  if (!name) return null;
+  try {
+    const { isDatabaseConnected } = await import('../db/client.js');
+    if (!(await isDatabaseConnected())) return null;
+
+    return await prisma.category.upsert({
+      where: { name },
+      update: {},
+      create: {
+        name,
+        description: description || `Auto-registered workflow category: ${name}`,
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
+const MIN_WINDOWED_DECISIONS = 5;
+
+/**
+ * Computes the blended historical error rate for a category:
+ *   - Cold-start / offline / insufficient rows: (overrides + priorMean * strength) / (totalDecisions + strength)
+ *   - When >= 5 recent Decision rows exist: averages the 14-day sliding window rate
+ *     (`computeWindowedSmoothedErrorRate`) and exponential recency-decayed rate
+ *     (`computeTimeDecayedSmoothedErrorRate`) computed from actual Decision rows + overrides.
+ * Guaranteed bounded in [0, 1].
+ */
+export async function getBlendedErrorRate(
+  categoryIdOrName?: string,
+  priorMean = 0.10,
+  strength = 10
+): Promise<number> {
+  const safePrior = Math.max(0, Math.min(1, priorMean));
+  if (!categoryIdOrName) {
+    return Number(safePrior.toFixed(4));
+  }
+
+  try {
+    const { isDatabaseConnected } = await import('../db/client.js');
+    if (!(await isDatabaseConnected())) {
+      return Number(safePrior.toFixed(4));
+    }
+
+    const category = await prisma.category.findFirst({
+      where: {
+        OR: [
+          { id: categoryIdOrName },
+          { name: categoryIdOrName },
+          { name: { equals: categoryIdOrName, mode: 'insensitive' } },
+        ],
+      },
+    });
+
+    if (!category || category.totalDecisions <= 0) {
+      return Number(safePrior.toFixed(4));
+    }
+
+    const safeTotal = Math.max(0, category.totalDecisions);
+    const safeOverrides = Math.max(0, Math.min(safeTotal, category.overrideCount));
+    const counterBlended = (safeOverrides + safePrior * strength) / (safeTotal + strength);
+
+    // Check recent Decision rows for windowed & time-decayed evaluation
+    try {
+      const recentDecisions = await prisma.decision.findMany({
+        where: {
+          OR: [
+            { categoryId: category.id },
+            { ticket: { categoryId: category.id } },
+          ],
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+        select: {
+          createdAt: true,
+          humanOverrides: { select: { overriddenAt: true } },
+        },
+      });
+
+      if (recentDecisions.length >= MIN_WINDOWED_DECISIONS) {
+        const windowedRate = computeWindowedSmoothedErrorRate(
+          recentDecisions.map((d) => ({
+            isOverride: d.humanOverrides.length > 0,
+            timestamp: d.createdAt,
+          })),
+          14 * 24 * 60 * 60 * 1000,
+          safePrior,
+          strength
+        );
+
+        const overriddenRows = recentDecisions.filter((d) => d.humanOverrides.length > 0);
+        const nowMs = Date.now();
+        const avgOverrideAgeDays = overriddenRows.length > 0
+          ? overriddenRows.reduce(
+              (sum, d) =>
+                sum + Math.max(0, (nowMs - new Date(d.humanOverrides[0].overriddenAt).getTime()) / (24 * 60 * 60 * 1000)),
+              0
+            ) / overriddenRows.length
+          : 0;
+
+        const decayedRate = computeTimeDecayedSmoothedErrorRate(
+          safeOverrides,
+          safeTotal,
+          avgOverrideAgeDays,
+          30,
+          safePrior,
+          strength
+        );
+
+        return Number(Math.max(0, Math.min(1, (windowedRate + decayedRate) / 2)).toFixed(4));
+      }
+    } catch {
+      // Fall back safely to counter calculation if Decision query fails
+    }
+
+    return Number(Math.max(0, Math.min(1, counterBlended)).toFixed(4));
+  } catch {
+    return Number(safePrior.toFixed(4));
+  }
 }
 
 export async function getHistoricalErrorRate(categoryIdOrName?: string): Promise<number> {
@@ -123,14 +256,14 @@ export async function getHistoricalErrorRate(categoryIdOrName?: string): Promise
       },
     });
 
-    if (!category || category.totalDecisions === 0) {
-      // No decisions yet — return the prior: α / (α + β) = 1/10 = 0.10
+    if (!category || category.totalDecisions <= 0) {
+      // No decisions yet — return the prior: alpha / (alpha + beta) = 1/10 = 0.10
       return computeSmoothedErrorRate(0, 0);
     }
 
-    // Bayesian smoothed rate
-    return computeSmoothedErrorRate(category.overrideCount, category.totalDecisions);
-  } catch (error) {
+    const safeOverrides = Math.min(category.overrideCount, category.totalDecisions);
+    return computeSmoothedErrorRate(safeOverrides, category.totalDecisions);
+  } catch {
     return 0.0;
   }
 }

@@ -134,15 +134,20 @@ export const CI_TRIAGE_STEPS: Step[] = [
       // blendedConfidence already encodes flakiness: high = likely flaky = lower risk.
       // Use modelConfidence < 0.4 as a proxy for "real regression" signal.
       const likelyRegression = (adjustedConfidence ?? 0.5) < 0.4;
-      const historicalErrorRate = likelyRegression ? 0.60 : 0.20;
+      const priorErrorRate = likelyRegression ? 0.60 : 0.20;
+      const categoryName = likelyRegression ? 'CI:regression' : 'CI:flaky';
       const actionReversibilityWeight = likelyRegression
         ? Math.max(getActionReversibilityWeight(ctx.actionType || 'status_change'), 0.75)
         : getActionReversibilityWeight(ctx.actionType || 'status_change');
 
       return {
         confidence: adjustedConfidence,
-        priorErrorRate: historicalErrorRate,
+        priorErrorRate,
         reversibility: actionReversibilityWeight,
+        categoryName,
+        categoryDescription: likelyRegression
+          ? 'CI code regression failures requiring developer intervention'
+          : 'CI transient/flaky test failures eligible for auto-retry',
       };
     },
   }),

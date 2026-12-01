@@ -67,6 +67,7 @@ model Category {
   updatedAt       DateTime @updatedAt
 
   tickets         Ticket[]
+  decisions       Decision[]
 }
 
 model Ticket {
@@ -121,6 +122,7 @@ model StepLog {
 model Decision {
   id                       String          @id @default(uuid())
   ticketId                 String?
+  categoryId               String?
   pipelineRunId            String
   ccepScore                Float
   threshold                Float
@@ -136,17 +138,19 @@ model Decision {
   createdAt                DateTime        @default(now())
 
   ticket                   Ticket?        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  category                 Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   pipelineRun              PipelineRun    @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
   humanOverrides           HumanOverride[]
 
   @@index([createdAt(sort: Desc)])
   @@index([ticketId])
+  @@index([categoryId])
   @@index([decision])
 }
 
 model HumanOverride {
   id                String          @id @default(uuid())
-  decisionId        String
+  decisionId        String          @unique
   operatorId        String?
   originalDecision  DecisionOutcome
   overriddenDecision DecisionOutcome

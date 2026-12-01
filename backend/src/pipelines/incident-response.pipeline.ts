@@ -4,7 +4,7 @@ import { SlackMCPConnector } from '../mcp/slack.connector.js';
 import { pagerdutyConnector } from '../mcp/pagerduty.connector.js';
 import { generateDualLLMResponse } from '../llm/router.js';
 import { redactPIIFromText } from '../guardrails/scanner.js';
-import { getActionReversibilityWeight, getHistoricalErrorRate } from '../ccep/signals.js';
+import { getActionReversibilityWeight } from '../ccep/signals.js';
 import { classifyIncidentSeverity, severityToReversibilityHint } from '../agency/severity.js';
 import { buildIncidentPrompt } from '../agency/prompts.js';
 import { prisma } from '../db/client.js';
@@ -181,14 +181,9 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
   makeGuardrailStep({ dependsOn: ['generate_response'] }),
   makeCcepEvaluateStep({
     dependsOn: ['run_guardrails'],
-    signals: async (ctx) => {
+    signals: (ctx) => {
       const severity = String(ctx.metadata['incidentSeverity'] || 'P2') as 'P0' | 'P1' | 'P2' | 'P3';
-
-      // Cold-start fallback when no live data exists
-      let historicalErrorRate = await getHistoricalErrorRate(ctx.categoryId);
-      if (historicalErrorRate === 0) {
-        historicalErrorRate = severity === 'P0' || severity === 'P1' ? 0.65 : severity === 'P2' ? 0.40 : 0.15;
-      }
+      const priorErrorRate = severity === 'P0' || severity === 'P1' ? 0.65 : severity === 'P2' ? 0.40 : 0.15;
 
       const actionReversibilityWeight = getActionReversibilityWeight(
         ctx.actionType || (severity === 'P0' ? 'prod_deploy' : 'slack_notification')
@@ -203,9 +198,10 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
 
       return {
         confidence: effectiveConfidence,
-        priorErrorRate: historicalErrorRate,
+        priorErrorRate,
         reversibility: effectiveReversibility,
-        categoryName: ctx.category,
+        categoryName: ctx.category || 'INFRASTRUCTURE',
+        categoryDescription: 'Production infra, outages, database issues',
       };
     },
   }),

@@ -35,7 +35,10 @@ decisionRouter.post('/:id/override', authenticateJWT, requireRole('ADMIN'), asyn
 
     const decision = await prisma.decision.findUnique({
       where: { id: decisionId },
-      include: { ticket: true },
+      include: {
+        ticket: true,
+        pipelineRun: { select: { context: true } },
+      },
     });
 
     if (!decision) {
@@ -43,48 +46,89 @@ decisionRouter.post('/:id/override', authenticateJWT, requireRole('ADMIN'), asyn
       return;
     }
 
-    const override = await prisma.humanOverride.create({
-      data: {
-        decisionId,
-        operatorId: req.user!.userId,
-        originalDecision: decision.decision,
-        overriddenDecision: input.overriddenDecision,
-        reason: input.reason,
-      },
-    });
+    const runCtx = (decision.pipelineRun?.context as Record<string, unknown> | undefined) || {};
+    let targetCategoryId: string | null =
+      decision.categoryId ??
+      decision.ticket?.categoryId ??
+      (typeof runCtx.categoryId === 'string' ? runCtx.categoryId : null);
 
-    // Increment category override count if ticket category exists
-    if (decision.ticket?.categoryId) {
-      await prisma.category.update({
-        where: { id: decision.ticket.categoryId },
-        data: { overrideCount: { increment: 1 } },
+    if (!targetCategoryId && typeof runCtx.category === 'string') {
+      const catByName = await prisma.category.findFirst({
+        where: { name: { equals: runCtx.category, mode: 'insensitive' } },
+        select: { id: true },
       });
+      if (catByName) targetCategoryId = catByName.id;
     }
 
-    // Add Audit Log
-    await prisma.auditLog.create({
-      data: {
-        ticketId: decision.ticketId ?? undefined,
-        actorId: req.user!.userId,
-        action: 'HUMAN_OVERRIDE',
-        entityType: 'Decision',
-        entityId: decisionId,
-        before: JSON.parse(JSON.stringify({ decision: decision.decision })),
-        after: JSON.parse(JSON.stringify({ decision: input.overriddenDecision, reason: input.reason })),
-      },
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.humanOverride.findUnique({
+        where: { decisionId },
+      });
+
+      if (existing) {
+        return { override: existing, created: false };
+      }
+
+      const actorExists = req.user?.userId
+        ? await tx.user.findUnique({ where: { id: req.user.userId }, select: { id: true } })
+        : null;
+      const actorId = actorExists?.id;
+
+      const override = await tx.humanOverride.create({
+        data: {
+          decisionId,
+          ...(actorId ? { operatorId: actorId } : {}),
+          originalDecision: decision.decision,
+          overriddenDecision: input.overriddenDecision,
+          reason: input.reason,
+        },
+      });
+
+      if (targetCategoryId) {
+        const cat = await tx.category.findUnique({ where: { id: targetCategoryId } });
+        if (cat) {
+          const nextTotal = Math.max(cat.totalDecisions, cat.overrideCount + 1);
+          const nextOverride = Math.min(nextTotal, cat.overrideCount + 1);
+          await tx.category.update({
+            where: { id: targetCategoryId },
+            data: {
+              overrideCount: nextOverride,
+              totalDecisions: nextTotal,
+            },
+          });
+        }
+      }
+
+      await tx.auditLog.create({
+        data: {
+          ticketId: decision.ticketId ?? undefined,
+          ...(actorId ? { actorId } : {}),
+          action: 'HUMAN_OVERRIDE',
+          entityType: 'Decision',
+          entityId: decisionId,
+          before: JSON.parse(JSON.stringify({ decision: decision.decision })),
+          after: JSON.parse(JSON.stringify({ decision: input.overriddenDecision, reason: input.reason })),
+        },
+      });
+
+      return { override, created: true };
     });
 
-    // Fire notification broadcast for the override
-    await createNotification({
-      type: 'OVERRIDE',
-      title: `Decision overridden → ${input.overriddenDecision}`,
-      body: `Operator manually changed decision from ${decision.decision} to ${input.overriddenDecision}. Reason: ${input.reason}`,
-      severity: 'WARNING',
-      entityType: 'Decision',
-      entityId: decisionId,
-    }).catch(() => {}); // non-blocking
+    if (result.created) {
+      await createNotification({
+        type: 'OVERRIDE',
+        title: `Decision overridden → ${input.overriddenDecision}`,
+        body: `Operator manually changed decision from ${decision.decision} to ${input.overriddenDecision}. Reason: ${input.reason}`,
+        severity: 'WARNING',
+        entityType: 'Decision',
+        entityId: decisionId,
+      }).catch(() => {}); // non-blocking
 
-    res.status(201).json(override);
+      res.status(201).json(result.override);
+      return;
+    }
+
+    res.status(200).json(result.override);
   } catch (error) {
     next(error);
   }

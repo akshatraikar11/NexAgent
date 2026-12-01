@@ -8,6 +8,10 @@ describe('Stretch Pipeline 4: CI Test Triage End-to-End Test', () => {
   beforeEach(async () => {
     try {
       await prisma.testRunHistory.deleteMany({ where: { kind: 'test' } });
+      await prisma.category.updateMany({
+        where: { name: { in: ['CI:flaky', 'CI:regression'] } },
+        data: { totalDecisions: 0, overrideCount: 0 },
+      });
     } catch (_) {}
   });
 
@@ -17,6 +21,10 @@ describe('Stretch Pipeline 4: CI Test Triage End-to-End Test', () => {
       await prisma.stepLog.deleteMany({ where: { pipelineRunId: { in: ['ci-triage-run-401', 'ci-triage-run-402'] } } });
       await prisma.pipelineRun.deleteMany({ where: { id: { in: ['ci-triage-run-401', 'ci-triage-run-402'] } } });
       await prisma.testRunHistory.deleteMany({ where: { kind: 'test' } });
+      await prisma.category.updateMany({
+        where: { name: { in: ['CI:flaky', 'CI:regression'] } },
+        data: { totalDecisions: 0, overrideCount: 0 },
+      });
     } catch (_) {}
   });
 

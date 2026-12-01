@@ -1,6 +1,7 @@
 import { Step, PipelineContext } from '../../orchestrator/types.js';
 import { computeCCEPScore, CCEPScoreResult } from '../../ccep/scorer.js';
 import { loadCCEPWeights, CCEPWeights } from '../../ccep/weights.js';
+import { ensureCategory, getBlendedErrorRate } from '../../ccep/signals.js';
 import { config } from '../../config/index.js';
 
 export interface ActivePolicySnapshot {
@@ -14,6 +15,9 @@ export interface CCEPSignalInput {
   priorErrorRate: number;
   reversibility: number;
   categoryName?: string;
+  categoryDescription?: string;
+  priorStrength?: number;
+  minErrorRate?: number;
   guardrailFlagCount?: number;
 }
 
@@ -34,7 +38,8 @@ export interface MakeCcepEvaluateStepOptions {
 
 /**
  * Factory creating the shared `ccep_evaluate` step across all decision pipelines.
- * Evaluates weighted risk signals, applies active threshold, and records `policyVersion`.
+ * Ensures category linkage, evaluates blended/windowed/decayed error rate,
+ * computes CCEP risk score, and stamps `policyVersion` into `signalBreakdown`.
  */
 export function makeCcepEvaluateStep(options: MakeCcepEvaluateStepOptions): Step {
   return {
@@ -52,16 +57,36 @@ export function makeCcepEvaluateStep(options: MakeCcepEvaluateStepOptions): Step
       };
 
       const sig = await options.signals(ctx, policy);
+
+      // Ensure category association exists so SECI feedback closes across all pipelines
+      const categoryName = sig.categoryName ?? ctx.category;
+      if (categoryName) {
+        ctx.category = categoryName;
+        if (!ctx.categoryId) {
+          const cat = await ensureCategory(categoryName, sig.categoryDescription);
+          if (cat) ctx.categoryId = cat.id;
+        }
+      }
+
+      let historicalErrorRate = await getBlendedErrorRate(
+        ctx.categoryId || categoryName,
+        sig.priorErrorRate,
+        sig.priorStrength ?? 10
+      );
+      if (sig.minErrorRate !== undefined) {
+        historicalErrorRate = Math.max(historicalErrorRate, sig.minErrorRate);
+      }
+
       const effectiveThreshold = ctx.threshold ?? policy.threshold;
       const guardrailCount = sig.guardrailFlagCount ?? ctx.guardrailFlagCount ?? 0;
 
-      ctx.historicalErrorRate = sig.priorErrorRate;
+      ctx.historicalErrorRate = historicalErrorRate;
       ctx.actionReversibilityWeight = sig.reversibility;
 
       const scoreResult = computeCCEPScore(
         {
           modelConfidence: sig.confidence,
-          historicalErrorRate: sig.priorErrorRate,
+          historicalErrorRate,
           guardrailFlagCount: guardrailCount,
           actionReversibilityWeight: sig.reversibility,
         },

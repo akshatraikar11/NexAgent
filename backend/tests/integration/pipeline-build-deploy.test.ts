@@ -8,6 +8,10 @@ describe('Stretch Pipeline 5: Build/Deploy Triage End-to-End Test', () => {
   beforeEach(async () => {
     try {
       await prisma.testRunHistory.deleteMany({ where: { kind: 'build' } });
+      await prisma.category.updateMany({
+        where: { name: { in: ['BUILD:transient', 'BUILD:persistent'] } },
+        data: { totalDecisions: 0, overrideCount: 0 },
+      });
     } catch (_) {}
   });
 
@@ -17,6 +21,10 @@ describe('Stretch Pipeline 5: Build/Deploy Triage End-to-End Test', () => {
       await prisma.stepLog.deleteMany({ where: { pipelineRunId: { in: ['build-deploy-run-501', 'build-deploy-run-502'] } } });
       await prisma.pipelineRun.deleteMany({ where: { id: { in: ['build-deploy-run-501', 'build-deploy-run-502'] } } });
       await prisma.testRunHistory.deleteMany({ where: { kind: 'build' } });
+      await prisma.category.updateMany({
+        where: { name: { in: ['BUILD:transient', 'BUILD:persistent'] } },
+        data: { totalDecisions: 0, overrideCount: 0 },
+      });
     } catch (_) {}
   });
 

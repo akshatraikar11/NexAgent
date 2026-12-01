@@ -317,15 +317,20 @@ export const MERGEGATE_STEPS: Step[] = [
       const actionReversibilityWeight = getActionReversibilityWeight(
         ctx.actionType || 'auto_merge_pr'
       );
-      const historicalErrorRate = touchesHighRisk ? 0.45 : 0.25;
+      const priorErrorRate = touchesHighRisk ? 0.45 : 0.25;
+      const categoryName = touchesHighRisk ? 'MERGEGATE:high_risk' : 'MERGEGATE:routine';
       const guardrailFlagCount = touchesHighRisk
         ? Math.max(ctx.guardrailFlagCount, 2)
         : ctx.guardrailFlagCount;
 
       return {
         confidence: ctx.modelConfidence,
-        priorErrorRate: historicalErrorRate,
+        priorErrorRate,
         reversibility: actionReversibilityWeight,
+        categoryName,
+        categoryDescription: touchesHighRisk
+          ? 'MergeGate PRs touching high-risk modules or failing preconditions'
+          : 'MergeGate routine low-risk pull requests',
         guardrailFlagCount,
       };
     },

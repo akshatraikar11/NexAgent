@@ -35,12 +35,17 @@ analyticsRouter.get('/summary', authenticateJWT, async (req: AuthenticatedReques
 
         let autoResolved = 0;
         let escalated = 0;
+        let failedVerification = 0;
         let totalDecisions = 0;
 
         for (const stat of decisionStats) {
           totalDecisions += stat._count._all;
           if (stat.decision === 'AUTO_RESOLVE') autoResolved = stat._count._all;
-          if (stat.decision === 'ESCALATE') escalated = stat._count._all;
+          if (stat.decision === 'ESCALATE') escalated += stat._count._all;
+          if (stat.decision === 'AUTO_RESOLVE_FAILED_VERIFICATION') {
+            failedVerification = stat._count._all;
+            escalated += stat._count._all;
+          }
         }
 
         const avgCCEP = ccepAgg._avg.ccepScore ?? 0;
@@ -51,6 +56,7 @@ analyticsRouter.get('/summary', authenticateJWT, async (req: AuthenticatedReques
           completed,
           autoResolved,
           escalated,
+          failedVerification,
           autoResolveRate: totalDecisions ? autoResolved / totalDecisions : 0,
           avgCCEPScore: Number(avgCCEP.toFixed(4)),
         };
@@ -61,7 +67,7 @@ analyticsRouter.get('/summary', authenticateJWT, async (req: AuthenticatedReques
     const [totalDecisions, totalAuto, totalEscalated, totalOverrides, totalKBEntries] = await Promise.all([
       prisma.decision.count(),
       prisma.decision.count({ where: { decision: 'AUTO_RESOLVE' } }),
-      prisma.decision.count({ where: { decision: 'ESCALATE' } }),
+      prisma.decision.count({ where: { decision: { in: ['ESCALATE', 'AUTO_RESOLVE_FAILED_VERIFICATION'] } } }),
       prisma.humanOverride.count(),
       prisma.kBEntry.count({ where: { isOverridden: false } }),
     ]);
@@ -106,7 +112,9 @@ analyticsRouter.get('/decisions/trend', authenticateJWT, async (req: Authenticat
       if (buckets[key]) {
         buckets[key].total++;
         if (dec.decision === 'AUTO_RESOLVE') buckets[key].auto++;
-        else if (dec.decision === 'ESCALATE') buckets[key].escalate++;
+        else if (dec.decision === 'ESCALATE' || dec.decision === 'AUTO_RESOLVE_FAILED_VERIFICATION') {
+          buckets[key].escalate++;
+        }
       }
     }
 
@@ -152,13 +160,18 @@ analyticsRouter.get('/categories/top', authenticateJWT, async (req: Authenticate
     });
 
     res.json(
-      categories.map((c) => ({
-        id: c.id,
-        name: c.name,
-        totalDecisions: c.totalDecisions,
-        overrideCount: c.overrideCount,
-        overrideRate: c.totalDecisions > 0 ? Number((c.overrideCount / c.totalDecisions).toFixed(4)) : 0,
-      }))
+      categories.map((c) => {
+        const clampedRate = c.totalDecisions > 0
+          ? Math.max(0, Math.min(1, c.overrideCount / c.totalDecisions))
+          : 0;
+        return {
+          id: c.id,
+          name: c.name,
+          totalDecisions: c.totalDecisions,
+          overrideCount: c.overrideCount,
+          overrideRate: Number(clampedRate.toFixed(4)),
+        };
+      })
     );
   } catch (err) { next(err); }
 });
@@ -171,7 +184,9 @@ analyticsRouter.get('/shadow-agreement', authenticateJWT, async (_req: Authentic
         shadowOutcome: { not: null },
       },
       include: {
-        humanOverrides: true,
+        humanOverrides: {
+          orderBy: { overriddenAt: 'asc' },
+        },
       },
     });
 
@@ -179,30 +194,44 @@ analyticsRouter.get('/shadow-agreement', authenticateJWT, async (_req: Authentic
       return res.json({
         totalShadowDecisions: 0,
         agreedCount: 0,
+        reviewedCount: 0,
+        unreviewedCount: 0,
         agreementRate: null,
+        reviewedAgreementRate: null,
         hasData: false,
         message: 'No shadow mode decisions recorded yet',
       });
     }
 
     let agreedCount = 0;
+    let reviewedCount = 0;
+    let reviewedAgreedCount = 0;
     for (const d of shadowDecisions) {
       if (d.humanOverrides && d.humanOverrides.length > 0) {
+        reviewedCount++;
         const lastOverride = d.humanOverrides[d.humanOverrides.length - 1];
         if (lastOverride.overriddenDecision === d.shadowOutcome) {
           agreedCount++;
+          reviewedAgreedCount++;
         }
       } else {
         agreedCount++;
       }
     }
 
+    const unreviewedCount = shadowDecisions.length - reviewedCount;
     const agreementRate = parseFloat(((agreedCount / shadowDecisions.length) * 100).toFixed(1));
+    const reviewedAgreementRate = reviewedCount > 0
+      ? parseFloat(((reviewedAgreedCount / reviewedCount) * 100).toFixed(1))
+      : null;
 
     return res.json({
       totalShadowDecisions: shadowDecisions.length,
       agreedCount,
+      reviewedCount,
+      unreviewedCount,
       agreementRate,
+      reviewedAgreementRate,
       hasData: true,
     });
   } catch (err) { next(err); }
