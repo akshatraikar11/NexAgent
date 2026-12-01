@@ -1,8 +1,7 @@
 # ── Secrets — NEVER commit these ─────────────────────────────────────────────
 **/.env
 **/.env.*
-!**/.env.example
-!**/.env.docker.example
+!**/.env*.example
 !**/.env.test
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
@@ -61,6 +60,7 @@ docs/audit/*
 !docs/audit/baseline.md
 !docs/audit/final-baseline.md
 !docs/audit/DEMO_RUNBOOK.md
+NexAgent-submission.zip
 
 
 

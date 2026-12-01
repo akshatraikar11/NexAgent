@@ -40,7 +40,7 @@ services:
       - CHROMA_SERVER_AUTH_CREDENTIALS_PROVIDER=${CHROMA_SERVER_AUTH_CREDENTIALS_PROVIDER:-chromadb.auth.token.TokenConfigServerAuthCredentialsProvider}
       - ALLOW_RESET=false
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/v1/heartbeat || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/v2/heartbeat || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -62,8 +62,12 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nexagent_db}?schema=public
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in your .env.docker file}
       CCEP_THRESHOLD: "0.32"
-      DEMO_POLICY_OVERRIDES: "false"
-      MOCK_MODE: "false"
+      DEMO_POLICY_OVERRIDES: ${DEMO_POLICY_OVERRIDES:-false}
+      MOCK_MODE: ${MOCK_MODE:-false}
+      EXECUTION_MODE: ${EXECUTION_MODE:-shadow}
+      MERGEGATE_MODE: ${MERGEGATE_MODE:-recommend}
+      REMEDIATION_EXECUTOR: ${REMEDIATION_EXECUTOR:-agent}
+      ALLOW_DEV_SESSION: ${ALLOW_DEV_SESSION:-false}
       CHROMADB_URL: http://chromadb:8000
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}

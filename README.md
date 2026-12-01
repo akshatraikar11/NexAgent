@@ -2,7 +2,7 @@
 
 AI-powered IT operations automation platform that decides — per ticket, incident, CI failure, PR, and build — whether to resolve automatically or escalate to a human, using a four-signal learned policy called CCEP.
 
-> **Setup status:** Both builds verified clean. 195/195 tests passing across 34 test files. PostgreSQL required before first run. Includes Enterprise Asynchronous Priority Queue & DLQ and Sandboxed Iframe Preview.
+> **Setup status:** Both builds verified clean. **259/259 tests passing across 44 test files** (see [docs/METRICS.md](docs/METRICS.md)). PostgreSQL required before first run. Includes Enterprise Asynchronous Priority Queue & DLQ, Outbound Endpoint Agent, and Sandboxed Iframe Preview.
 
 ---
 
@@ -30,17 +30,25 @@ CREATE DATABASE nexagent_db OWNER nexagent;
 GRANT ALL PRIVILEGES ON DATABASE nexagent_db TO nexagent;
 ```
 
-### Step 2 — Backend
+### Step 2 — Choose Mode Preset & Start Backend
+
+| Preset | Env Template | `MOCK_MODE` | `EXECUTION_MODE` | Side Effects | Use Case |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Demo (Offline/Mock)** | `backend/.env.demo.example` | `true` | `auto` | Mocked connectors & LLM fixtures | Offline evaluation, CI, reproducible `npm run demo` |
+| **Live Safe (Shadow)** | `backend/.env.example` / `.env.docker.example` | `false` | `shadow` *(default when unset)* | Zero external mutations (`shadowOutcome` recorded) | Staging audit with live LLM/DB without mutating Jira/GitHub/Slack |
+| **Live Full Auto** | `backend/.env.live.example` | `false` | `auto` | Executes real connectors, GitHub, Jira, Slack & host remediation | Configured sandbox/staging integrations |
 
 ```powershell
 cd backend
 npm install          # .npmrc sets legacy-peer-deps automatically — no flags needed
-copy .env.example .env          # Windows
-# Edit .env — DATABASE_URL is already set for local Postgres
+copy .env.demo.example .env     # Or copy .env.live.example .env for live providers
+# Edit .env — set DATABASE_URL, strong JWT_SECRET (>=32 chars), and ADMIN_PASSWORD
 npx prisma migrate deploy
 npm run db:seed
 npm run dev
 # → Server starts on http://localhost:3001
+# Verify mode, DB, KB, and queue depth cleanly:
+curl http://localhost:3001/health
 ```
 
 ### Step 3 — Frontend (new terminal)
@@ -87,7 +95,7 @@ Browser
   │                              backend/src/routes/pipeline.routes.ts
   │                                  authenticateJWT + rate limit (30/10min)
   │                                  prisma.pipelineRun.create() ──► PostgreSQL
-  │                                  setImmediate(runPipeline)   [async]
+  │                                  pipelineQueue.enqueue() (QueueJob + MinHeap)
   │                                  res 202 { runId }
   │
   ├─ GET /sse/pipeline/:runId?token=...
@@ -131,7 +139,7 @@ backend/src/orchestrator/runner.ts
   │         if ESCALATE:     Slack alert + PagerDuty trigger (P0/P1 only)
   │         if AUTO_RESOLVE but verification failed: AUTO_RESOLVE_FAILED_VERIFICATION
   │              → escalates to human + records distinct outcome in DB
-  │         prisma.decision.create() ──────────────────────► PostgreSQL
+  │         recordDecision() ($transaction: Decision + Category.totalDecisions++) ► PostgreSQL
   │
   │    emit SSE COMPLETED ─────────────────────────────────► Browser
   │    prisma.stepLog.update() ───────────────────────────► PostgreSQL
@@ -363,11 +371,11 @@ Environment variables (see [backend/.env.example](backend/.env.example) and [.en
 **2. PagerDuty integration requires manual env configuration.**
 `PAGERDUTY_TOKEN` and `PAGERDUTY_SERVICE_ID` must be set for real PagerDuty incidents. Mock mode returns `PD-MOCK-*` IDs.
 
-**3. Sentry is mock-only (no real HTTP path).**
-`SentryMCPConnector` only supports MCP stdio (`MCP_SENTRY_CMD`) or mock fixtures. No direct Sentry REST API integration exists.
+**3. Sentry live API requires `SENTRY_AUTH_TOKEN` (else mock/MCP fallback).**
+`SentryMCPConnector` supports real Sentry REST API v0 (`GET /api/0/issues/{id}/` & latest event) when `SENTRY_AUTH_TOKEN` is set, MCP stdio (`MCP_SENTRY_CMD`), or deterministic mock fixtures when `MOCK_MODE=true`. Real requests are not exercised in automated CI without credentials.
 
-**4. ChromaDB falls back to in-memory keyword matching.**
-If ChromaDB is not running (no Docker), KB search uses a simple keyword match instead of semantic embeddings. Results are less accurate.
+**4. ChromaDB falls back to in-memory TF-IDF cosine similarity.**
+If ChromaDB is not running (no Docker), KB search uses in-memory L2-normalized TF-IDF cosine similarity (`computeTfIdfCosineScore`) over local entries rather than dense vector embeddings.
 
 **5. All evaluations use synthetic data (single annotator / parameterised simulation).**
 The dataset (`scenarios.csv`, 300 scenarios) is synthetic and labeled by a single annotator. On the 45-row held-out test split at tuned threshold θ=0.32, Fitted CCEP achieves F1=1.000 (P=1.000, R=1.000) vs Fixed Threshold (t=0.60) F1=0.414; Eval 2 runs on the same 45-row held-out, synthetic, single-annotator split (`test_split_ids.json`), and Eval 3 is a parameterised simulation rather than longitudinal production data. Results are proof-of-concept only, not a production benchmark.
@@ -387,8 +395,8 @@ Override actions require `ADMIN` role (enforced on backend with `requireRole('AD
 **10. Host & endpoint remediation (`REMEDIATION_EXECUTOR=mock | local | agent`):**
 Host diagnostic and remediation runs via the `RemediationExecutor` interface (`MockExecutor`, `LocalServerExecutor`, and `AgentExecutor`). `MockExecutor` provides deterministic fixtures in mock mode. `LocalServerExecutor` executes static, allowlisted Windows PowerShell commands directly on the backend host (`NOT_SUPPORTED` on Linux/macOS). `AgentExecutor` creates TTL-bounded `AgentTask` jobs for enrolled outbound-polling workstation agents (`agent/nexagent-agent.mjs` via `backend/src/routes/agent.routes.ts`) executing static Windows/Linux allowlisted `execFile` actions. If remediation does not execute (missing/unknown `deviceId`, timeout/`EXPIRED`, or error), the pipeline escalates to human review (`ESCALATE`); if remediation runs and verification fails, it records `AUTO_RESOLVE_FAILED_VERIFICATION` and escalates.
 
-**11. Single-tenant architecture.**
-NexAgent has no tenant/organization isolation in the database schema or auth tokens (`ADMIN` and `OPERATOR` users share one global workspace, ticket table, KB collection, and settings singleton).
+**11. Multi-tenancy: explicitly out of scope for v1.**
+NexAgent is intentionally single-tenant by design (`ADMIN` and `OPERATOR` users share one global workspace, ticket table, KB collection, and settings singleton). Tenant partitioning is deferred beyond v1.
 
 ---
 

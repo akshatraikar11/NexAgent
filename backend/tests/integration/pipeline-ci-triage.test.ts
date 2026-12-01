@@ -5,7 +5,10 @@ import { PipelineContext } from '../../src/orchestrator/types.js';
 import { prisma } from '../../src/db/client.js';
 
 describe('Stretch Pipeline 4: CI Test Triage End-to-End Test', () => {
+  const originalMock = process.env.MOCK_MODE;
+
   beforeEach(async () => {
+    process.env.MOCK_MODE = 'true';
     try {
       await prisma.testRunHistory.deleteMany({ where: { kind: 'test' } });
       await prisma.category.updateMany({
@@ -16,6 +19,8 @@ describe('Stretch Pipeline 4: CI Test Triage End-to-End Test', () => {
   });
 
   afterEach(async () => {
+    if (originalMock !== undefined) process.env.MOCK_MODE = originalMock;
+    else delete process.env.MOCK_MODE;
     try {
       await prisma.decision.deleteMany({ where: { pipelineRunId: { in: ['ci-triage-run-401', 'ci-triage-run-402'] } } });
       await prisma.stepLog.deleteMany({ where: { pipelineRunId: { in: ['ci-triage-run-401', 'ci-triage-run-402'] } } });

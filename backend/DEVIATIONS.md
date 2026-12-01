@@ -45,8 +45,8 @@ Six deviations from the original spec were corrected. The following signals are 
 
 | **sql_comment false-positives on diff text** | `scanGuardrails()` clean on PR diffs | The `sql_comment` pattern (`--` and `/*`) fires on standard git diff syntax (hunk separators, TypeScript template literals). This is a known false-positive when the generic guardrail scanner is applied to raw diff content. The scanner was designed for ticket/LLM text, not diffs. Mitigation: diff guardrail scan tests check only `PII` and `PROMPT_INJECTION` categories (the security-relevant ones); `sql_comment` hits on diff metadata are ignored. A diff-specific scanner profile is the upgrade path. |
 
-- `historicalErrorRate` in Ticket Triage and Incident Response pipelines still uses severity-tiered constants (P0=0.65, P2=0.40 etc.) rather than a live `Category.overrideCount / totalDecisions` query. The `getHistoricalErrorRate()` function in `signals.ts` already supports this — wiring it into those two pipelines is the natural next step.
-- Sentry has no real HTTP path — `SentryMCPConnector` still mock-only (no Sentry REST API).
+- *[Resolved in Final Hardening Phase 3]* `historicalErrorRate` across all non-KB pipelines (`TICKET_TRIAGE`, `INCIDENT_RESPONSE`, `CI_TRIAGE`, `BUILD_DEPLOY`, `MERGEGATE`) now uses `getBlendedErrorRate` / `getWindowedCategoryErrorRate` wired to `Decision.categoryId` and atomic `Category.totalDecisions` increments via `recordDecision()`.
+- *[Resolved in Final Hardening Phase 8]* `SentryMCPConnector` now implements real Sentry REST API v0 (`GET /api/0/issues/{id}/` + latest event with `SENTRY_AUTH_TOKEN`), MCP stdio, and explicit mock fallback only when `MOCK_MODE=true`.
 - PagerDuty requires manual env configuration (`PAGERDUTY_TOKEN` / `PAGERDUTY_SERVICE_ID`).
 
 ---
@@ -224,9 +224,23 @@ This phase resolved all critical/high security audit findings, plugged connector
 | :--- | :--- | :--- |
 | **Inbound Webhook Verification** | `GITHUB_WEBHOOK_SECRET`, `SENTRY_WEBHOOK_SECRET`, `JIRA_WEBHOOK_SECRET`, `JIRA_WEBHOOK_ALLOW_QUERY_SECRET` | HMAC-SHA256 signature verification via `crypto.timingSafeEqual`. Jira uses `x-jira-webhook-secret` header by default; `?secret=` requires `JIRA_WEBHOOK_ALLOW_QUERY_SECRET=true` in non-production. Secret/token query params are redacted in logs. Fails closed (HTTP 503) when secret is unset in production or live mode. |
 | **MergeGate Safety Gate** | `MERGEGATE_MODE=recommend\|auto`, `MERGEGATE_PROTECTED_BRANCHES` | In `recommend` mode, CCEP posts decisions to PR/Slack with `wouldAutoMerge: true` but never merges. Target branches `main`/`master` protected by default when `MOCK_MODE=false`. Fail-closed TOCTOU freshness check + SHA-pinned merge (`sha` passed to GitHub merge API; 409 escalates without retry). |
-| **Host Remediation Executor** | `REMEDIATION_EXECUTOR=mock\|local\|agent` | `RemediationExecutor` interface decouples pipelines from shell execution. `MockExecutor` provides deterministic fixtures. `LocalServerExecutor` restricts commands to allowlisted actions without ticket text interpolation. `AgentExecutor` stub specifies mTLS MDM/workstation daemon contract. |
-| **Queue Durability & Webhook Dedup** | PostgreSQL `QueueJob` & `ProcessedWebhookDelivery` | Min-heap in-memory scheduler backed by PostgreSQL persistence. Startup reloads `PENDING`/`RUNNING` jobs. All DB calls guarded by `isDatabaseConnected()` with silent in-memory fallback if DB is unreachable. |
+| **Host Remediation Executor** | `REMEDIATION_EXECUTOR=mock\|local\|agent` | `RemediationExecutor` interface decouples pipelines from execution. `MockExecutor` provides deterministic fixtures. `LocalServerExecutor` restricts commands to allowlisted Windows PowerShell actions. `AgentExecutor` enqueues TTL-bounded `AgentTask` jobs for enrolled outbound workstation agents (`agent/nexagent-agent.mjs` via `/agent/*`). |
+| **Queue Durability & Webhook Dedup** | PostgreSQL `QueueJob` & `ProcessedWebhookDelivery` | Min-heap in-memory scheduler backed by PostgreSQL persistence. Startup reloads `PENDING`/`RUNNING` jobs. Webhooks enqueue via `pipelineQueue.enqueue()`, DLQ replay is async + `ADMIN`-gated. |
 | **Stateless SSE Tokens** | `JWT_SECRET` | In-memory token map replaced with stateless 60s JWT carrying `runId` (required, never `'*'`) and `type:'sse'` claims. Rejects cross-run token re-use and wildcard tokens. `Authorization: Bearer` also accepts normal login JWTs; `?token=` accepts `type:'sse'` tokens only. |
 | **Shadow Execution Mode** | `EXECUTION_MODE=shadow\|auto` | In `shadow` mode, full CCEP pipeline evaluates and records `shadowOutcome` on Decision, but bypasses all external connector side effects. Dashboard card surfaces historical agreement rate. Human-approval ("assist") execution is future work. |
+
+---
+
+## Final Hardening Closure (Phases 0–10)
+
+| Item | Resolution |
+| :--- | :--- |
+| **Shared Context, CCEP & DAG Waves** | Extracted `buildInitialContext`, `makeCcepEvaluateStep`, `recordDecision`, and `dependsOn` parallel waves across all 6 pipelines. |
+| **Live Policy & Fitted Seed Defaults** | Added 5s TTL cached `getActivePolicy()` reading `Settings`, invalidated on `PUT /settings`, and aligned schema/seed defaults to `0.2562/0.2260/0.1677/0.3502` + `θ=0.32`. |
+| **True Closed Feedback Loop** | Added `Decision.categoryId`, unique `HumanOverride.decisionId` (idempotent overrides), atomic `Category.totalDecisions` increments, and blended/windowed error rates across all pipelines. |
+| **Guardrail Trie + Diff Profile & Langfuse** | Wired `TrieMatcher` pre-pass + `profile: 'diff'` (eliminating `sql_comment` PR diff false positives) and `withStepSpan` around pipeline steps; removed unused packages (`npm run check:wired`). |
+| **Connector Parity & Chroma TF-IDF** | Implemented GitHub `blockPR()` + live Sentry REST API v0, explicit HTTP `429`/`5xx` retries vs fail-loud `4xx`, and L2-normalized TF-IDF cosine fallback in ChromaDB client. |
+| **Outbound Workstation Agent** | Added `AgentDevice`/`AgentTask`/`AgentEnrollment` Prisma models, hashed single-use enrollment + Bearer routes (`/agent/*`), real `AgentExecutor`, and zero-dep `agent/nexagent-agent.mjs`. |
+| **Eval Integrity & Dynamic Metrics** | Removed Eval 2 Condition A test leakage & constant defaults, held Eval 3 simulation constant at `0.82` (`eval3_kb_impact.json`), fixed `demo_all_workflows.ts`, and added `npm run gen:metrics` → `docs/METRICS.md`. |
 
 

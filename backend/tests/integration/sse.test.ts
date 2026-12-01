@@ -1,10 +1,16 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { runPipeline } from '../../src/orchestrator/runner.js';
 import { TICKET_TRIAGE_STEPS } from '../../src/pipelines/ticket-triage.pipeline.js';
 import { PipelineContext } from '../../src/orchestrator/types.js';
 import { sseManager, SSEEventData } from '../../src/sse/manager.js';
 
 describe('SSE Streaming Engine - Concurrent Load Test (≥5 Runs)', () => {
+  const originalMock = process.env.MOCK_MODE;
+  beforeEach(() => { process.env.MOCK_MODE = 'true'; });
+  afterEach(() => {
+    if (originalMock !== undefined) process.env.MOCK_MODE = originalMock;
+    else delete process.env.MOCK_MODE;
+  });
   // Timeout raised to 60s: 5 concurrent triage pipelines, some trigger real host remediation
   // (JIRA-101 is a VPN ticket → PowerShell DNS/RasMan commands per run).
   it('Executes 5 concurrent pipeline runs with 0 dropped events and strict per-ticket ordering', { timeout: 60000 }, async () => {

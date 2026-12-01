@@ -1,5 +1,19 @@
--- Rollback SQL Script for NexAgent Prisma Schema
+-- Complete Rollback SQL Script for NexAgent Prisma Schema (all models & enums)
+-- WARNING: Destructive — drops all NexAgent tables and enum types.
 
+DROP TABLE IF EXISTS "AgentEnrollment" CASCADE;
+DROP TABLE IF EXISTS "AgentTask" CASCADE;
+DROP TABLE IF EXISTS "AgentDevice" CASCADE;
+DROP TABLE IF EXISTS "ProcessedWebhookDelivery" CASCADE;
+DROP TABLE IF EXISTS "QueueJob" CASCADE;
+DROP TABLE IF EXISTS "TicketSLA" CASCADE;
+DROP TABLE IF EXISTS "TestRunHistory" CASCADE;
+DROP TABLE IF EXISTS "NotificationReceipt" CASCADE;
+DROP TABLE IF EXISTS "Notification" CASCADE;
+DROP TABLE IF EXISTS "AlertGroupMember" CASCADE;
+DROP TABLE IF EXISTS "AlertGroup" CASCADE;
+DROP TABLE IF EXISTS "SLAPolicy" CASCADE;
+DROP TABLE IF EXISTS "WeightHistory" CASCADE;
 DROP TABLE IF EXISTS "Settings" CASCADE;
 DROP TABLE IF EXISTS "KBEntry" CASCADE;
 DROP TABLE IF EXISTS "AuditLog" CASCADE;
@@ -11,8 +25,11 @@ DROP TABLE IF EXISTS "Ticket" CASCADE;
 DROP TABLE IF EXISTS "Category" CASCADE;
 DROP TABLE IF EXISTS "User" CASCADE;
 
-DROP TYPE IF EXISTS "Role";
-DROP TYPE IF EXISTS "PipelineType";
-DROP TYPE IF EXISTS "PipelineStatus";
-DROP TYPE IF EXISTS "StepStatus";
+DROP TYPE IF EXISTS "AgentTaskStatus";
+DROP TYPE IF EXISTS "QueueJobStatus";
+DROP TYPE IF EXISTS "RunHistoryKind";
 DROP TYPE IF EXISTS "DecisionOutcome";
+DROP TYPE IF EXISTS "StepStatus";
+DROP TYPE IF EXISTS "PipelineStatus";
+DROP TYPE IF EXISTS "PipelineType";
+DROP TYPE IF EXISTS "Role";

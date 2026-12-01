@@ -3,7 +3,8 @@
   "private": true,
   "description": "NexAgent monorepo root (git hooks only)",
   "scripts": {
-    "prepare": "simple-git-hooks"
+    "prepare": "simple-git-hooks",
+    "package": "git archive -o NexAgent-submission.zip HEAD"
   },
   "simple-git-hooks": {
     "pre-commit": "node scripts/gitleaks-precommit.cjs"

@@ -1,9 +1,15 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { runPipeline } from '../../src/orchestrator/runner.js';
 import { KB_SELF_LEARNING_STEPS } from '../../src/pipelines/kb-self-learning.pipeline.js';
 import { PipelineContext } from '../../src/orchestrator/types.js';
 
 describe('Mandatory Pipeline 3: KB Self-Learning End-to-End Test & Quality Gate', () => {
+  const originalMock = process.env.MOCK_MODE;
+  beforeEach(() => { process.env.MOCK_MODE = 'true'; });
+  afterEach(() => {
+    if (originalMock !== undefined) process.env.MOCK_MODE = originalMock;
+    else delete process.env.MOCK_MODE;
+  });
   it('Executes KB Self-Learning pipeline for eligible resolution and ingests into ChromaDB', async () => {
     const initialContext: PipelineContext = {
       runId: 'kb-run-301',

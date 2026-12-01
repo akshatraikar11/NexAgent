@@ -42,9 +42,13 @@ import { makeTestCtx } from '../helpers/pipeline-context.js';
 
 describe('Verification Failure Interception — AUTO_RESOLVE_FAILED_VERIFICATION Outcome', () => {
   const originalMode = process.env.EXECUTION_MODE;
+  const originalMock = process.env.MOCK_MODE;
+  const originalExec = process.env.REMEDIATION_EXECUTOR;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    process.env.MOCK_MODE = 'true';
+    process.env.REMEDIATION_EXECUTOR = 'local';
     process.env.EXECUTION_MODE = 'auto';
   });
 
@@ -53,6 +57,16 @@ describe('Verification Failure Interception — AUTO_RESOLVE_FAILED_VERIFICATION
       process.env.EXECUTION_MODE = originalMode;
     } else {
       delete process.env.EXECUTION_MODE;
+    }
+    if (originalMock !== undefined) {
+      process.env.MOCK_MODE = originalMock;
+    } else {
+      delete process.env.MOCK_MODE;
+    }
+    if (originalExec !== undefined) {
+      process.env.REMEDIATION_EXECUTOR = originalExec;
+    } else {
+      delete process.env.REMEDIATION_EXECUTOR;
     }
   });
 

@@ -1,9 +1,15 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { runPipeline } from '../../src/orchestrator/runner.js';
 import { INCIDENT_RESPONSE_STEPS } from '../../src/pipelines/incident-response.pipeline.js';
 import { PipelineContext } from '../../src/orchestrator/types.js';
 
 describe('Mandatory Pipeline 2: Incident Response End-to-End Test', () => {
+  const originalMock = process.env.MOCK_MODE;
+  beforeEach(() => { process.env.MOCK_MODE = 'true'; });
+  afterEach(() => {
+    if (originalMock !== undefined) process.env.MOCK_MODE = originalMock;
+    else delete process.env.MOCK_MODE;
+  });
   it('Executes Incident Response pipeline and logs state transitions across all 7 steps', async () => {
     const initialContext: PipelineContext = {
       runId: 'incident-run-201',

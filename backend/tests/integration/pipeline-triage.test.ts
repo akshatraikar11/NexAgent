@@ -1,9 +1,15 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { runPipeline } from '../../src/orchestrator/runner.js';
 import { TICKET_TRIAGE_STEPS } from '../../src/pipelines/ticket-triage.pipeline.js';
 import { makeTestCtx } from '../helpers/pipeline-context.js';
 
 describe('Mandatory Pipeline 1: Ticket Triage End-to-End Test', () => {
+  const originalMock = process.env.MOCK_MODE;
+  beforeEach(() => { process.env.MOCK_MODE = 'true'; });
+  afterEach(() => {
+    if (originalMock !== undefined) process.env.MOCK_MODE = originalMock;
+    else delete process.env.MOCK_MODE;
+  });
   // Uses JIRA-104 (Password Reset — no VPN/DNS keywords) to avoid triggering
   // real host remediation (PowerShell commands). Host remediation paths are
   // covered separately in tests/unit/host-remediation-failures.test.ts and

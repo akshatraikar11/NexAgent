@@ -6,7 +6,10 @@ import { prisma } from '../../src/db/client.js';
 import { invalidatePolicyCache } from '../../src/ccep/policy.js';
 
 describe('Stretch Pipeline 5: Build/Deploy Triage End-to-End Test', () => {
+  const originalMock = process.env.MOCK_MODE;
+
   beforeEach(async () => {
+    process.env.MOCK_MODE = 'true';
     invalidatePolicyCache();
     try {
       await prisma.testRunHistory.deleteMany({ where: { kind: 'build' } });
@@ -18,6 +21,8 @@ describe('Stretch Pipeline 5: Build/Deploy Triage End-to-End Test', () => {
   });
 
   afterEach(async () => {
+    if (originalMock !== undefined) process.env.MOCK_MODE = originalMock;
+    else delete process.env.MOCK_MODE;
     try {
       await prisma.decision.deleteMany({ where: { pipelineRunId: { in: ['build-deploy-run-501', 'build-deploy-run-502'] } } });
       await prisma.stepLog.deleteMany({ where: { pipelineRunId: { in: ['build-deploy-run-501', 'build-deploy-run-502'] } } });
