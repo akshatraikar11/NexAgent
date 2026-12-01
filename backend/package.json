@@ -1,8 +1,12 @@
 {
   "name": "nexagent-backend",
-  "version": "1.0.0",
-  "description": "NexAgent Phase 1 Backend, Custom Orchestrator & Data Layer",
+  "version": "1.1.0",
+  "description": "NexAgent Backend — Custom Orchestrator, Multi-Tenant Data Layer & CCEP Engine",
   "main": "dist/index.js",
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
@@ -20,10 +24,10 @@
     "eval:orchestrator": "tsx scripts/eval_orchestrator_vs_naive.ts",
     "eval:kb": "tsx scripts/eval_kb_impact.ts",
     "eval:all": "python fit_weights.py && tsx scripts/eval_orchestrator_vs_naive.ts && tsx scripts/eval_kb_impact.ts",
-    "gen:metrics": "tsx scripts/gen-metrics.ts",
-    "demo": "tsx scripts/demo_all_workflows.ts",
+    "gen:metrics": "tsx scripts/gen-metrics.ts",    "demo": "tsx scripts/demo_all_workflows.ts",
     "demo:feedback": "tsx scripts/demo_feedback_loop.ts",
-    "demo:flip": "tsx scripts/demo_decision_flip.ts"
+    "demo:flip": "tsx scripts/demo_decision_flip.ts",
+    "package": "cd .. && git archive -o NexAgent-submission.zip HEAD && npx tsx backend/scripts/verify-package.ts NexAgent-submission.zip"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -62,7 +66,7 @@
     "prisma": "^5.22.0",
     "supertest": "^7.0.0",
     "tsx": "^4.19.2",
-    "typescript": "^5.6.3",
+    "typescript": "5.9.3",
     "vitest": "^2.1.4"
   }
 }

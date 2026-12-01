@@ -8,9 +8,7 @@
  *   npm run gen:metrics
  *   npx tsx scripts/gen-metrics.ts --vitest-json /path/to/vitest.json
  */
-import { execSync } from 'child_process';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 
 const BACKEND_ROOT = path.resolve(__dirname, '..');
@@ -64,17 +62,26 @@ function countFrontendRoutes(dir: string): number {
 }
 
 function getVitestStats(): { testFiles: number; totalTests: number; passedTests: number; failedTests: number } {
-  const arg = process.argv.find((a) => a.startsWith('--vitest-json='));
-  let jsonPath = arg ? arg.split('=')[1] : '';
-  let cleanupTmp = false;
+  // Read from the committed evidence JSON — never re-run/stale numbers.
+  const candidates = [
+    process.env.VITEST_JSON_PATH,
+    process.argv.find((a) => a.startsWith('--vitest-json='))?.split('=')[1],
+    path.join(REPO_ROOT, 'docs', 'evidence', 'vitest-v1.1.json'),
+    path.join(BACKEND_ROOT, '..', 'docs', 'evidence', 'vitest-v1.1.json'),
+  ].filter(Boolean) as string[];
+
+  let jsonPath = '';
+  for (const c of candidates) {
+    if (fs.existsSync(c)) { jsonPath = c; break; }
+  }
 
   if (!jsonPath) {
-    jsonPath = path.join(os.tmpdir(), `nexagent-vitest-${Date.now()}.json`);
-    cleanupTmp = true;
-    execSync(`npx vitest run --reporter=json --outputFile="${jsonPath}"`, {
-      cwd: BACKEND_ROOT,
-      stdio: 'pipe',
-    });
+    console.error(
+      '[GEN-METRICS] FAIL: vitest evidence JSON not found. Run:\n' +
+      '  cd backend && node scripts/capture-vitest-json.mjs ../docs/evidence/vitest-v1.1.json\n' +
+      'or set VITEST_JSON_PATH. Refusing to publish stale test counts.'
+    );
+    process.exit(1);
   }
 
   try {
@@ -86,16 +93,19 @@ function getVitestStats(): { testFiles: number; totalTests: number; passedTests:
       numFailedTests?: number;
       testResults?: Array<unknown>;
     };
+    if (!report.numTotalTests || report.numTotalTests <= 0) {
+      console.error(`[GEN-METRICS] FAIL: ${jsonPath} contains no test counts (numTotalTests=${report.numTotalTests})`);
+      process.exit(1);
+    }
     return {
       testFiles: report.testResults?.length ?? report.numTotalTestSuites ?? 0,
       totalTests: report.numTotalTests ?? 0,
       passedTests: report.numPassedTests ?? 0,
       failedTests: report.numFailedTests ?? 0,
     };
-  } finally {
-    if (cleanupTmp && fs.existsSync(jsonPath)) {
-      fs.unlinkSync(jsonPath);
-    }
+  } catch (err) {
+    console.error(`[GEN-METRICS] FAIL: could not parse ${jsonPath}:`, err);
+    process.exit(1);
   }
 }
 
