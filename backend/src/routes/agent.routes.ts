@@ -12,11 +12,30 @@ export interface AgentDeviceRequest extends Request {
     id: string;
     name: string;
     platform: string;
+    hmacKeyHex?: string;
   };
 }
 
 export function hashAgentSecret(secret: string): string {
   return crypto.createHash('sha256').update(secret, 'utf8').digest('hex');
+}
+
+/**
+ * Signs a task payload with the device's per-device HMAC-SHA256 key.
+ * Payload: taskId|deviceId|action|nonce|expiresAtIso
+ */
+export function signTask(hmacKeyHex: string, taskId: string, deviceId: string, action: string, nonce: string, expiresAt: string): string {
+  const payload = [taskId, deviceId, action, nonce, expiresAt].join('|');
+  return crypto.createHmac('sha256', Buffer.from(hmacKeyHex, 'hex')).update(payload).digest('hex');
+}
+
+export function verifyTaskSignature(hmacKeyHex: string, taskId: string, deviceId: string, action: string, nonce: string, expiresAt: string, sig: string): boolean {
+  const expected = signTask(hmacKeyHex, taskId, deviceId, action, nonce, expiresAt);
+  try {
+    return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sig, 'hex'));
+  } catch {
+    return false;
+  }
 }
 
 const IssueEnrollmentSchema = z.object({
@@ -41,6 +60,9 @@ const TaskResultSchema = z.object({
   durationMs: z.number().finite().min(0).max(3_600_000).optional().default(0),
   verificationPassed: z.boolean(),
   errors: z.array(z.string().max(500)).optional().default([]),
+  // HMAC signature fields (optional for backward compat with legacy agents without key)
+  nonce: z.string().max(64).optional(),
+  signature: z.string().max(128).optional(),
 });
 
 async function authenticateDeviceToken(
@@ -78,7 +100,7 @@ async function authenticateDeviceToken(
       data: { lastSeenAt: new Date() },
     });
 
-    req.agentDevice = { id: device.id, name: device.name, platform: device.platform };
+    req.agentDevice = { id: device.id, name: device.name, platform: device.platform, hmacKeyHex: device.hmacKeyHex ?? undefined };
     next();
   } catch (err) {
     next(err);
@@ -159,29 +181,23 @@ agentRouter.post('/enroll', async (req: Request, res: Response, next: NextFuncti
 
     const deviceToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = hashAgentSecret(deviceToken);
+    const hmacKeyHex = crypto.randomBytes(32).toString('hex'); // per-device signing key
 
     const device = await prisma.$transaction(async (tx) => {
-      // Atomic single-use redemption guard
       const claimed = await tx.agentEnrollment.updateMany({
         where: { id: enrollment.id, usedAt: null, expiresAt: { gt: now } },
         data: { usedAt: now },
       });
-      if (claimed.count !== 1) {
-        throw new Error('CODE_CLAIM_CONFLICT');
-      }
+      if (claimed.count !== 1) throw new Error('CODE_CLAIM_CONFLICT');
       return tx.agentDevice.create({
-        data: {
-          name: input.name,
-          platform: input.platform,
-          tokenHash,
-          lastSeenAt: now,
-        },
+        data: { name: input.name, platform: input.platform, tokenHash, hmacKeyHex, lastSeenAt: now },
       });
     });
 
     res.status(201).json({
       deviceId: device.id,
-      deviceToken, // Returned once to the agent
+      deviceToken,       // bearer token for /agent/tasks polling
+      hmacKey: hmacKeyHex, // per-device HMAC key; agent uses this to verify task signatures
       name: device.name,
       platform: device.platform,
       enrolledAt: device.enrolledAt.toISOString(),
@@ -219,13 +235,24 @@ agentRouter.get('/tasks', authenticateDeviceToken, async (req: AgentDeviceReques
         });
       }
 
-      return pending.map((t) => ({
-        id: t.id,
-        action: t.action,
-        status: 'RUNNING',
-        createdAt: t.createdAt.toISOString(),
-        expiresAt: t.expiresAt.toISOString(),
-      }));
+      return pending.map((t) => {
+        const device = req.agentDevice!;
+        const nonce = crypto.randomBytes(16).toString('hex');
+        const expiresAtIso = t.expiresAt.toISOString();
+        // Sign only if device has an HMAC key (new enrollments); legacy devices without key skip signing
+        const sig = req.agentDevice?.hmacKeyHex
+          ? signTask(req.agentDevice.hmacKeyHex, t.id, device.id, t.action, nonce, expiresAtIso)
+          : undefined;
+        return {
+          id: t.id,
+          action: t.action,
+          status: 'RUNNING' as const,
+          createdAt: t.createdAt.toISOString(),
+          expiresAt: expiresAtIso,
+          nonce,
+          ...(sig ? { signature: sig } : {}),
+        };
+      });
     });
 
     res.json({ tasks });
@@ -253,6 +280,19 @@ agentRouter.post(
       if (task.deviceId !== req.agentDevice!.id) {
         res.status(403).json({ error: 'FORBIDDEN', message: 'Task does not belong to this device' });
         return;
+      }
+
+      // Verify HMAC signature when device has a key (new enrollments)
+      const hmacKey = req.agentDevice!.hmacKeyHex;
+      if (hmacKey && parsedResult.nonce && parsedResult.signature) {
+        const valid = verifyTaskSignature(
+          hmacKey, task.id, task.deviceId, task.action,
+          parsedResult.nonce, task.expiresAt.toISOString(), parsedResult.signature
+        );
+        if (!valid) {
+          res.status(401).json({ error: 'INVALID_SIGNATURE', message: 'Task HMAC signature is invalid or expired' });
+          return;
+        }
       }
 
       if (task.status === 'DONE' || task.status === 'EXPIRED') {

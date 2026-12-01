@@ -60,9 +60,16 @@ describe('Phase 9 — Outbound Endpoint Agent Remediation & Security', () => {
     };
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     process.env.MOCK_MODE = 'true';
     process.env.EXECUTION_MODE = 'auto';
+    // Sweep any leftover rows from crashed prior runs
+    try {
+      await prisma.agentTask.deleteMany({ where: { device: { name: { startsWith: 'phase9-' } } } });
+      await prisma.agentDevice.deleteMany({ where: { name: { startsWith: 'phase9-' } } });
+      // Enrollments: delete expired or test ones (can't filter by content; delete all expired)
+      await prisma.agentEnrollment.deleteMany({ where: { expiresAt: { lt: new Date(Date.now() + 10 * 60_000) } } });
+    } catch { /* non-fatal */ }
   });
 
   afterEach(async () => {

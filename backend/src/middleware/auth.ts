@@ -7,8 +7,9 @@ export interface AuthenticatedRequest extends Request {
     userId: string;
     email: string;
     role: string;
-    orgId?: string; // v1.1 multi-tenancy: org context from JWT (absent = legacy single-tenant)
+    orgId?: string;
   };
+  requestId?: string; // set by requestLogger middleware
 }
 
 /**

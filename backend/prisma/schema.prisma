@@ -420,6 +420,7 @@ model AgentDevice {
   name       String
   orgId      String?         // expand phase; contract: NOT NULL
   tokenHash  String      @unique
+  hmacKeyHex String?         // per-device HMAC-SHA256 key (hex); issued at enrolment; never returned by API
   platform   String
   lastSeenAt DateTime?
   enrolledAt DateTime    @default(now())

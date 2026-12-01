@@ -74,8 +74,9 @@ pipelineRouter.post('/run', authenticateJWT, pipelineLimiter, async (req: Authen
       metadata: input.metadata || {},
     });
 
-    // 2. Enqueue pipeline job into Enterprise Priority Queue with priority scheduling
+    // 2. Enqueue pipeline job — carry requestId for log correlation
     const jobPriority = getPipelinePriority(input.pipelineType);
+    if (req.requestId) initialContext.metadata.requestId = req.requestId;
 
     await pipelineQueue.enqueue(input.pipelineType, initialContext, {
       priority: jobPriority,

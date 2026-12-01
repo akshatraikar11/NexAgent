@@ -161,6 +161,84 @@ export class PipelineQueueService extends EventEmitter {
   }
 
   /**
+   * Lease the next highest-priority PENDING job from Postgres using
+   * SELECT ... FOR UPDATE SKIP LOCKED.
+   * This is safe across multiple worker processes — no double-execution.
+   * Falls back to in-memory heap when DB is unavailable.
+   */
+  async leaseFromDb(): Promise<QueueJob | null> {
+    return this.safeDbOperation(async () => {
+      return prisma.$transaction(async (tx) => {
+        // Raw query: priority ASC (1=P0 first), then oldest runAt, skip locked rows
+        const rows = await tx.$queryRaw<Array<{
+          id: string; pipelineType: string; priority: number;
+          attempts: number; maxRetries: number; payload: unknown; createdAt: Date;
+        }>>`
+          SELECT id, "pipelineType", priority, attempts, "maxRetries", payload, "createdAt"
+          FROM queue_jobs
+          WHERE status = 'PENDING' AND "runAt" <= NOW()
+          ORDER BY priority ASC, "runAt" ASC
+          LIMIT 1
+          FOR UPDATE SKIP LOCKED
+        `;
+
+        if (!rows.length) return null;
+        const row = rows[0];
+
+        await tx.$executeRaw`
+          UPDATE queue_jobs SET status = 'RUNNING', attempts = ${row.attempts + 1}, "updatedAt" = NOW()
+          WHERE id = ${row.id}
+        `;
+
+        const job: QueueJob = {
+          id: row.id,
+          pipelineType: row.pipelineType as PipelineType,
+          priority: row.priority,
+          data: row.payload as PipelineContext,
+          attempts: row.attempts + 1,
+          maxRetries: row.maxRetries,
+          backoffBaseMs: 50,
+          createdAt: row.createdAt.toISOString(),
+          processedAt: new Date().toISOString(),
+        };
+        logger.info({ jobId: job.id, priority: job.priority }, '[QUEUE-PG] Leased job via SKIP LOCKED');
+        return job;
+      });
+    }) ?? null;
+  }
+
+  /**
+   * Heartbeat: extend lease on a running job to prevent expiry takeover.
+   * Call every 10s from the worker while the job is running.
+   */
+  async heartbeat(jobId: string): Promise<void> {
+    await this.safeDbOperation(async () => {
+      await prisma.$executeRaw`
+        UPDATE queue_jobs SET "updatedAt" = NOW() WHERE id = ${jobId} AND status = 'RUNNING'
+      `;
+    });
+  }
+
+  /**
+   * Reclaim stale RUNNING jobs whose heartbeat has expired (> 60s without update).
+   * Run periodically from the worker process.
+   */
+  async reclaimStaleLeasedJobs(staleSecs = 60): Promise<number> {
+    return (await this.safeDbOperation(async () => {
+      const result = await prisma.$executeRaw`
+        UPDATE queue_jobs
+        SET status = 'PENDING', "runAt" = NOW()
+        WHERE status = 'RUNNING'
+          AND "updatedAt" < NOW() - (${staleSecs} * interval '1 second')
+      `;
+      if ((result as number) > 0) {
+        logger.warn({ count: result }, '[QUEUE-PG] Reclaimed stale leased jobs');
+      }
+      return result as number;
+    })) ?? 0;
+  }
+
+  /**
    * Register a worker execution handler for queued jobs
    */
   public registerWorker(processor: JobProcessor): void {

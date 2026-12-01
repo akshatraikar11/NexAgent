@@ -6,9 +6,9 @@ import { logger } from './utils/logger.js';
 import { ensureMCPClients } from './mcp/client-factory.js';
 import { flushLangfuse } from './observability/langfuse.js';
 import { bootstrapQueueWorkers } from './orchestrator/queue/bootstrap.js';
+import { pipelineQueue } from './orchestrator/queue/pipeline-queue.service.js';
 
 // ── Startup environment validation ───────────────────────────────────────────
-// Refuses to start if critical env vars are missing, insecure, or fail fail-closed rules.
 try {
   validateConfig(process.env);
 } catch (err: any) {
@@ -32,23 +32,37 @@ if (!envResult.success) {
 logger.info(`[STARTUP] Environment validated. NODE_ENV=${config.nodeEnv}, mockMode=${config.mockMode}, port=${config.port}`);
 warnIfDefaultingToShadow(process.env, logger);
 
-// ── MCP clients ───────────────────────────────────────────────────────────────
 ensureMCPClients().catch((err) => {
   logger.warn({ err }, 'MCP client initialization skipped');
 });
 
-// ── Start server & recover persistent queue jobs ────────────────────────────
 bootstrapQueueWorkers({ reloadFromDb: true });
 
 const server = app.listen(config.port, () => {
   logger.info(`NexAgent Backend running on port ${config.port} [${config.nodeEnv}] mockMode=${config.mockMode}`);
 });
 
-process.on('SIGTERM', async () => {
-  logger.info('SIGTERM signal received. Closing HTTP server...');
+// ── Graceful shutdown: stop leasing, finish in-flight jobs, then exit ────────
+async function shutdown(signal: string) {
+  logger.info(`[SHUTDOWN] ${signal} received — stopping queue and closing server`);
+  pipelineQueue.pauseProcessing();
+
+  // Wait up to 30s for active workers to finish
+  const deadline = Date.now() + 30_000;
+  while (pipelineQueue.getQueueStatus().activeWorkers > 0 && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  if (pipelineQueue.getQueueStatus().activeWorkers > 0) {
+    logger.warn('[SHUTDOWN] Timed out waiting for workers; exiting anyway');
+  }
+
   await flushLangfuse();
   server.close(() => {
-    logger.info('HTTP server closed.');
+    logger.info('[SHUTDOWN] HTTP server closed');
     process.exit(0);
   });
-});
+  setTimeout(() => process.exit(1), 5_000); // hard exit if close stalls
+}
+
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT',  () => void shutdown('SIGINT'));
