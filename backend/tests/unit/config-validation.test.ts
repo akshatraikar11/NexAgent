@@ -125,6 +125,7 @@ describe('Config Validation — Fail-Closed Rules', () => {
         GITHUB_WEBHOOK_SECRET: 'gh_secret_prod_value',
         SENTRY_WEBHOOK_SECRET: 'sentry_secret_prod_value',
         JIRA_WEBHOOK_SECRET: 'jira_secret_prod_value',
+        FIT_WEIGHTS_SECRET: 'a_strong_fit_weights_secret_32ch',
       });
     }).not.toThrow();
   });
@@ -147,6 +148,21 @@ describe('Config Validation — Fail-Closed Rules', () => {
         EXECUTION_MODE: 'invalid_mode',
       });
     }).toThrow(/EXECUTION_MODE must be 'shadow' or 'auto'/);
+  });
+
+  it('rejects placeholder FIT_WEIGHTS_SECRET in production', () => {
+    expect(() => {
+      validateConfig({
+        NODE_ENV: 'production',
+        MOCK_MODE: 'false',
+        JWT_SECRET: validSecret32,
+        GEMINI_API_KEY: 'valid_api_key_for_testing',
+        GITHUB_WEBHOOK_SECRET: 'gh_secret_prod_value',
+        SENTRY_WEBHOOK_SECRET: 'sentry_secret_prod_value',
+        JIRA_WEBHOOK_SECRET: 'jira_secret_prod_value',
+        FIT_WEIGHTS_SECRET: 'REPLACE_WITH_RANDOM_SECRET',
+      });
+    }).toThrow(/FIT_WEIGHTS_SECRET is required in production/);
   });
 
   it('accepts shadow and auto EXECUTION_MODE values', () => {

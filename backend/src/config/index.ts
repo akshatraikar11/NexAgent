@@ -61,7 +61,15 @@ export function validateConfig(env: NodeJS.ProcessEnv = process.env): void {
     }
   }
 
-  // 5. EXECUTION_MODE must be 'shadow' or 'auto' if provided
+  // 5. Production secrets must not be short/default/placeholder
+  if (isProd) {
+    const fitSecret = env.FIT_WEIGHTS_SECRET ?? '';
+    if (!fitSecret || fitSecret.length < 16 || fitSecret === 'REPLACE_WITH_RANDOM_SECRET') {
+      errors.push('FIT_WEIGHTS_SECRET is required in production (min 16 chars, not placeholder)');
+    }
+  }
+
+  // 6. EXECUTION_MODE must be 'shadow' or 'auto' if provided
   const rawExecutionMode = (env.EXECUTION_MODE || '').trim().toLowerCase();
   if (rawExecutionMode !== '' && rawExecutionMode !== 'shadow' && rawExecutionMode !== 'auto') {
     errors.push(`EXECUTION_MODE must be 'shadow' or 'auto' (received '${env.EXECUTION_MODE}')`);
