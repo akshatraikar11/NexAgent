@@ -47,11 +47,12 @@ pipelineRouter.post('/run', authenticateJWT, pipelineLimiter, async (req: Authen
     const input = RunPipelineInputSchema.parse(req.body);
     const steps = getPipelineSteps(input.pipelineType);
 
-    // 1. Create PipelineRun immediately
+    // 1. Create PipelineRun immediately (org-scoped when caller has an org context)
     const pipelineRun = await prisma.pipelineRun.create({
       data: {
         type: input.pipelineType,
         status: 'PENDING',
+        ...(req.user?.orgId ? { orgId: req.user.orgId } : {}),
         context: {
           ...JSON.parse(JSON.stringify(input)),
           userId: req.user!.userId,
@@ -69,6 +70,7 @@ pipelineRouter.post('/run', authenticateJWT, pipelineLimiter, async (req: Authen
       categoryId: input.categoryId,
       actionType: input.actionType,
       threshold: input.threshold,
+      orgId: req.user?.orgId,
       metadata: input.metadata || {},
     });
 
@@ -116,6 +118,13 @@ pipelineRouter.get('/:runId', authenticateJWT, async (req: AuthenticatedRequest,
 
     const runContext = (run.context as Record<string, unknown>) || {};
     const runUserId = runContext.userId as string | undefined;
+
+    // Org isolation: an org-scoped run is only visible to members of that org.
+    // Legacy runs (orgId null) remain visible to unscoped (legacy) callers.
+    if (run.orgId && run.orgId !== req.user!.orgId) {
+      res.status(404).json({ error: 'NOT_FOUND', message: 'Pipeline run not found' });
+      return;
+    }
 
     // IDOR check: if run was created by a specific user, ensure only that user or ADMIN can inspect it
     if (req.user!.role !== 'ADMIN' && runUserId && runUserId !== req.user!.userId) {

@@ -12,8 +12,12 @@ decisionRouter.get('/', authenticateJWT, async (req: AuthenticatedRequest, res: 
     const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit ?? '50'), 10)));
     const skip  = (page - 1) * limit;
 
+    // Org isolation: members of an org only see that org's decisions.
+    // Legacy unscoped callers (no membership / no orgId claim) see everything (single-tenant compat).
+    const callerOrgId = req.user?.orgId;
     const [decisions, total] = await Promise.all([
       prisma.decision.findMany({
+        ...(callerOrgId ? { where: { orgId: callerOrgId } } : {}),
         orderBy: { createdAt: 'desc' },
         include: {
           ticket: true,
@@ -23,7 +27,7 @@ decisionRouter.get('/', authenticateJWT, async (req: AuthenticatedRequest, res: 
         take: limit,
         skip,
       }),
-      prisma.decision.count(),
+      prisma.decision.count({ ...(callerOrgId ? { where: { orgId: callerOrgId } } : {}) }),
     ]);
 
     res.json({ data: decisions, total, page, limit, pages: Math.ceil(total / limit) });
@@ -46,6 +50,12 @@ decisionRouter.post('/:id/override', authenticateJWT, requireRole('ADMIN'), asyn
     });
 
     if (!decision) {
+      res.status(404).json({ error: 'NOT_FOUND', message: 'Decision not found' });
+      return;
+    }
+
+    // Org isolation: an org-scoped decision can only be overridden by that org's members.
+    if (decision.orgId && decision.orgId !== req.user?.orgId) {
       res.status(404).json({ error: 'NOT_FOUND', message: 'Decision not found' });
       return;
     }

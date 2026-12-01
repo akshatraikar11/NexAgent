@@ -7,6 +7,7 @@ export interface AuthenticatedRequest extends Request {
     userId: string;
     email: string;
     role: string;
+    orgId?: string; // v1.1 multi-tenancy: org context from JWT (absent = legacy single-tenant)
   };
 }
 
@@ -49,12 +50,37 @@ export function authenticateJWT(req: AuthenticatedRequest, res: Response, next: 
   }
 
   try {
-    const decoded = jwt.verify(token, config.jwtSecret) as { userId: string; email: string; role: string };
+    const decoded = jwt.verify(token, config.jwtSecret) as { userId: string; email: string; role: string; orgId?: string };
     req.user = decoded;
     next();
   } catch (error) {
     res.status(401).json({ error: 'UNAUTHORIZED', message: 'Invalid or expired JWT token' });
   }
+}
+
+/**
+ * Resolves the caller's active org scope:
+ *  - explicit JWT orgId claim (set at org creation / switch), else
+ *  - the caller's first membership (single-org users), else
+ *  - undefined (legacy single-tenant mode: no scoping).
+ * Attaches orgId to req.user so route scoping can filter on it.
+ */
+export async function resolveOrgContext(req: AuthenticatedRequest, _res: Response, next: NextFunction): Promise<void> {
+  if (req.user?.orgId) { next(); return; }
+  if (!req.user?.userId) { next(); return; }
+
+  try {
+    const { prisma, isDatabaseConnected } = await import('../db/client.js');
+    if (!(await isDatabaseConnected())) { next(); return; }
+    const membership = await prisma.membership.findFirst({
+      where: { userId: req.user.userId },
+      orderBy: { joinedAt: 'asc' },
+    });
+    if (membership) req.user.orgId = membership.orgId;
+  } catch {
+    // org resolution is best-effort; unscoped legacy behavior on failure
+  }
+  next();
 }
 
 export function requireRole(role: 'ADMIN' | 'OPERATOR') {

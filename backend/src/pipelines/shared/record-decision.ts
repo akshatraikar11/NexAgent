@@ -22,6 +22,7 @@ export async function recordDecision(
   const data = {
     ticketId: ctx.ticketId ?? undefined,
     ...(ctx.categoryId ? { categoryId: ctx.categoryId } : {}),
+    ...(typeof ctx.metadata?.orgId === 'string' && ctx.metadata.orgId ? { orgId: ctx.metadata.orgId as string } : {}),
     pipelineRunId: ctx.runId,
     ccepScore: ctx.ccepScore ?? 0,
     threshold: ctx.threshold ?? 0.32,

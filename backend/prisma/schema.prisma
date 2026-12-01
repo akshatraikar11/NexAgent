@@ -44,6 +44,33 @@ enum DecisionOutcome {
   AUTO_RESOLVE_FAILED_VERIFICATION
 }
 
+// ── Multi-tenancy (v1.1 expand phase) ─────────────────────────────────────────
+// orgId added to tenant tables as NULLABLE (expand/contract migration strategy).
+// Contract phase (follow-up) makes orgId NOT NULL + per-org unique constraints.
+model Organization {
+  id        String       @id @default(uuid())
+  slug      String       @unique
+  name      String
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  members   Membership[]
+  @@map("organizations")
+}
+
+model Membership {
+  id        String       @id @default(uuid())
+  userId    String
+  orgId     String
+  role      String       @default("OPERATOR") // OWNER | ADMIN | OPERATOR | VIEWER
+  joinedAt  DateTime     @default(now())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  @@unique([userId, orgId])
+  @@index([orgId])
+  @@map("memberships")
+}
+
 model User {
   id            String          @id @default(uuid())
   email         String          @unique
@@ -53,6 +80,7 @@ model User {
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 
+  memberships   Membership[]
   humanOverrides HumanOverride[]
   auditLogs     AuditLog[]
   notifications Notification[]
@@ -62,6 +90,7 @@ model Category {
   id              String   @id @default(uuid())
   name            String   @unique
   description     String?
+  orgId           String?  // expand phase: nullable; contract phase makes NOT NULL + @@unique([orgId, name])
   totalDecisions  Int      @default(0)
   overrideCount   Int      @default(0)
   createdAt       DateTime @default(now())
@@ -69,6 +98,7 @@ model Category {
 
   tickets         Ticket[]
   decisions       Decision[]
+  @@index([orgId])
 }
 
 model Ticket {
@@ -77,6 +107,7 @@ model Ticket {
   title       String
   description String
   categoryId  String
+  orgId       String?  // expand phase; contract: NOT NULL
   status      String   @default("OPEN")
   priority    String   @default("MEDIUM")
   source      String   @default("JIRA")
@@ -89,6 +120,7 @@ model Ticket {
   auditLogs   AuditLog[]
   kbEntries   KBEntry[]
   sla         TicketSLA?
+  @@index([orgId])
 }
 
 model PipelineRun {
@@ -98,11 +130,13 @@ model PipelineRun {
   currentStep String?
   context     Json           @default("{}")
   error       String?
+  orgId       String?         // expand phase; contract: NOT NULL
   startedAt   DateTime       @default(now())
   completedAt DateTime?
 
   stepLogs    StepLog[]
   decisions   Decision[]
+  @@index([orgId])
 }
 
 model StepLog {
@@ -136,6 +170,7 @@ model Decision {
   normalizedGuardrailScore Float           @default(0)
   actionReversibilityWeight Float          @default(0)
   signalBreakdown          Json
+  orgId                    String?         // expand phase; contract: NOT NULL
   createdAt                DateTime        @default(now())
 
   ticket                   Ticket?        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
@@ -147,6 +182,7 @@ model Decision {
   @@index([ticketId])
   @@index([categoryId])
   @@index([decision])
+  @@index([orgId])
 }
 
 model HumanOverride {
@@ -196,6 +232,7 @@ model KBEntry {
 
 model Settings {
   id                        String   @id @default("singleton")
+  orgId                     String?  @unique // per-org settings; null row = legacy/global singleton
   version                   Int      @default(1)
   ccepThreshold             Float    @default(0.32)
   reversibilityMap          Json     @default("{\"slack_notification\":0.1,\"jira_comment\":0.3,\"status_change\":0.5,\"auto_merge_pr\":0.3,\"prod_deploy\":1.0}")
@@ -262,6 +299,7 @@ model AlertGroupMember {
 model Notification {
   id          String   @id @default(uuid())
   userId      String?                        // null = broadcast to all operators
+  orgId       String?                         // expand phase; contract: NOT NULL
   type        String                         // ESCALATION | SLA_BREACH | OVERRIDE | KB_INGESTED | SYSTEM
   title       String
   body        String
@@ -277,6 +315,7 @@ model Notification {
 
   @@index([userId, isRead])
   @@index([createdAt(sort: Desc)])
+  @@index([orgId])
   @@map("notifications")
 }
 
@@ -379,12 +418,14 @@ enum AgentTaskStatus {
 model AgentDevice {
   id         String      @id @default(uuid())
   name       String
+  orgId      String?         // expand phase; contract: NOT NULL
   tokenHash  String      @unique
   platform   String
   lastSeenAt DateTime?
   enrolledAt DateTime    @default(now())
   tasks      AgentTask[]
 
+  @@index([orgId])
   @@map("agent_devices")
 }
 

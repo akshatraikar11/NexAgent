@@ -11,6 +11,7 @@ export interface BuildInitialContextInput {
   categoryId?: string;
   actionType?: string;
   threshold?: number;
+  orgId?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -29,6 +30,7 @@ export function buildInitialContext(
     ...(input.metadata || {}),
     constructedViaBuildContext: true,
   };
+  if (input.orgId) metadata.orgId = input.orgId;
   if (hasExplicitThreshold) {
     metadata.explicitThreshold = true;
   }

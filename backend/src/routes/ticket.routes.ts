@@ -15,6 +15,7 @@ ticketRouter.post('/', authenticateJWT, async (req: AuthenticatedRequest, res: R
         title: input.title,
         description: input.description,
         categoryId: input.categoryId,
+        ...(req.user?.orgId ? { orgId: req.user.orgId } : {}),
         priority: input.priority || 'MEDIUM',
         source: input.source || 'JIRA',
         metadata: {
@@ -44,12 +45,20 @@ ticketRouter.get('/', authenticateJWT, async (req: AuthenticatedRequest, res: Re
     const page = Math.max(parseInt(String(req.query.page ?? '1'), 10), 1);
     const skip = (page - 1) * limit;
 
+    const callerOrgId = req.user?.orgId;
     const tickets = await prisma.ticket.findMany({
       skip,
       take: limit,
+      ...(callerOrgId ? { where: { orgId: callerOrgId } } : {}),
       orderBy: { createdAt: 'desc' },
       include: { category: true, decisions: true },
     });
+
+    // Org members see ONLY their org's tickets (filter out any legacy unscoped rows).
+    if (callerOrgId) {
+      res.json(tickets);
+      return;
+    }
 
     // IDOR enforcement matching GET /tickets/:id: non-ADMIN callers only see
     // tickets they created or system/unassigned tickets (createdBy unset).
@@ -76,6 +85,12 @@ ticketRouter.get('/:id', authenticateJWT, async (req: AuthenticatedRequest, res:
     });
 
     if (!ticket) {
+      res.status(404).json({ error: 'NOT_FOUND', message: 'Ticket not found' });
+      return;
+    }
+
+    // Org isolation: an org-scoped ticket is only visible to that org's members.
+    if (ticket.orgId && ticket.orgId !== req.user?.orgId) {
       res.status(404).json({ error: 'NOT_FOUND', message: 'Ticket not found' });
       return;
     }
