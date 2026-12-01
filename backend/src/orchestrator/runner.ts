@@ -3,7 +3,7 @@ import { RetryableError, FatalError } from './errors.js';
 import { prisma, isDatabaseConnected } from '../db/client.js';
 import { sseManager } from '../sse/manager.js';
 import { logger } from '../utils/logger.js';
-import { tracePipelineStep, traceCCEPDecision } from '../observability/langfuse.js';
+import { traceCCEPDecision, withStepSpan } from '../observability/langfuse.js';
 import { DAGPlanner } from './dag.js';
 import { getExecutionMode } from '../ccep/types.js';
 import { recordDecision } from '../pipelines/shared/record-decision.js';
@@ -100,48 +100,39 @@ async function executeStep(
 
   while (!stepCompleted) {
     attempt++;
-    const stepStart = Date.now();
     try {
       logger.info(`[ORCHESTRATOR] Executing step: ${step.name} (Attempt ${attempt}/${maxRetries + 1}) for runId: ${runId}`);
-      tracePipelineStep({
-        runId,
-        stepName: step.name,
-        tool: step.tool,
-        action: step.action,
-        status: attempt > 1 ? 'RETRYING' : 'STARTED',
-        attempt,
-      });
 
-      if (step.name === 'execute_or_escalate' && getExecutionMode() === 'shadow') {
-        logger.info(`[ORCHESTRATOR-SHADOW] Intercepted execute_or_escalate for runId: ${runId}; bypassing external side-effects in shadow mode.`);
-        context.metadata['shadowMode'] = true;
-        context.metadata['shadowOutcome'] = context.decision;
-        context.stepResults['execute_or_escalate'] = {
-          action: 'SHADOW_MODE_EVALUATED',
-          shadowOutcome: context.decision,
-          bypassedSideEffects: true,
-        };
-        if (dbConnected) {
-          await recordDecision(context, {
-            shadowOutcome: context.decision,
-            logTag: 'ORCHESTRATOR-SHADOW',
-          });
+      await withStepSpan(
+        {
+          runId,
+          stepName: step.name,
+          tool: step.tool,
+          action: step.action,
+          attempt,
+        },
+        async () => {
+          if (step.name === 'execute_or_escalate' && getExecutionMode() === 'shadow') {
+            logger.info(`[ORCHESTRATOR-SHADOW] Intercepted execute_or_escalate for runId: ${runId}; bypassing external side-effects in shadow mode.`);
+            context.metadata['shadowMode'] = true;
+            context.metadata['shadowOutcome'] = context.decision;
+            context.stepResults['execute_or_escalate'] = {
+              action: 'SHADOW_MODE_EVALUATED',
+              shadowOutcome: context.decision,
+              bypassedSideEffects: true,
+            };
+            if (dbConnected) {
+              await recordDecision(context, {
+                shadowOutcome: context.decision,
+                logTag: 'ORCHESTRATOR-SHADOW',
+              });
+            }
+          } else {
+            context = await step.execute(context);
+          }
         }
-        stepCompleted = true;
-      } else {
-        context = await step.execute(context);
-        stepCompleted = true;
-      }
-
-      tracePipelineStep({
-        runId,
-        stepName: step.name,
-        tool: step.tool,
-        action: step.action,
-        status: 'COMPLETED',
-        attempt,
-        latencyMs: Date.now() - stepStart,
-      });
+      );
+      stepCompleted = true;
 
       if (step.name === 'ccep_evaluate' && context.ccepScore !== undefined) {
         traceCCEPDecision({
@@ -215,16 +206,6 @@ async function executeStep(
       // Handle FatalError or non-retryable error
       const errorMessage = currentError instanceof Error ? currentError.message : String(currentError);
       logger.error(`[ORCHESTRATOR] Fatal error in step ${step.name} for runId ${runId}: ${errorMessage}`);
-      tracePipelineStep({
-        runId,
-        stepName: step.name,
-        tool: step.tool,
-        action: step.action,
-        status: 'FAILED',
-        attempt,
-        latencyMs: Date.now() - stepStart,
-        error: errorMessage,
-      });
 
       // Update StepLog
       if (dbConnected && stepLogId) {

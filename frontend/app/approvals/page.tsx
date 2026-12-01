@@ -7,7 +7,33 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api, type Decision } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { SandboxPreview } from "@/components/ui/SandboxPreview";
 import { CheckCircle, AlertTriangle, BarChart2, Lock } from "lucide-react";
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function buildDecisionPreviewHtml(dec: Decision): string {
+  const ctx = (dec.pipelineRun?.context ?? {}) as Record<string, unknown>;
+  const llmDraft = typeof ctx.llmResponse === "string" && ctx.llmResponse.trim().length > 0
+    ? ctx.llmResponse
+    : dec.ticket?.description || "No AI-drafted reply recorded for this decision.";
+  const workflowType = dec.pipelineRun?.type ?? "PIPELINE";
+  const actionType = typeof ctx.actionType === "string" ? ctx.actionType : "escalate_review";
+  return [
+    `<div style="font-family:monospace;font-size:12px;">`,
+    `<div style="margin-bottom:8px;color:#94a3b8;"><strong>Workflow:</strong> ${escapeHtml(String(workflowType))} &nbsp;|&nbsp; <strong>Proposed Action:</strong> ${escapeHtml(actionType)}</div>`,
+    `<div style="margin-bottom:6px;color:#cbd5e1;"><strong>Title:</strong> ${escapeHtml(dec.ticket?.title ?? (typeof ctx.ticketTitle === "string" ? ctx.ticketTitle : dec.id))}</div>`,
+    `<pre style="white-space:pre-wrap;word-break:break-word;margin:0;color:#e2e8f0;">${escapeHtml(llmDraft)}</pre>`,
+    `</div>`,
+  ].join("");
+}
 
 export default function ApprovalsPage() {
   const { user } = useAuth();
@@ -179,6 +205,12 @@ export default function ApprovalsPage() {
                     <div className="flex justify-between"><span className="text-muted-foreground">Guardrail Flags</span><span>{selected.guardrailFlagsCount}</span></div>
                     <div className="flex justify-between"><span className="text-muted-foreground">Hist. Error Rate</span><span>{selected.historicalErrorRate.toFixed(3)}</span></div>
                   </div>
+                  <div className="h-px bg-border/50" />
+                  <SandboxPreview
+                    title="AI Drafted Reply Preview"
+                    rawHtml={buildDecisionPreviewHtml(selected)}
+                    height="220px"
+                  />
                 </div>
               )}
             </CardContent>

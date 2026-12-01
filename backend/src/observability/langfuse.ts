@@ -144,14 +144,39 @@ export async function withStepSpan<T>(
   fn: () => Promise<T>
 ): Promise<T> {
   const start = Date.now();
-  tracePipelineStep({ ...meta, status: 'STARTED' });
-  try {
-    const result = await fn();
-    tracePipelineStep({ ...meta, status: 'COMPLETED', latencyMs: Date.now() - start });
-    return result;
-  } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
-    tracePipelineStep({ ...meta, status: 'FAILED', latencyMs: Date.now() - start, error });
-    throw err;
-  }
+  const startStatus = (meta.attempt ?? 1) > 1 ? 'RETRYING' : 'STARTED';
+  tracePipelineStep({ ...meta, status: startStatus });
+  return tracer().startActiveSpan(`pipeline.${meta.stepName}`, async (span) => {
+    span.setAttributes({
+      'nexagent.run_id': meta.runId,
+      'nexagent.step': meta.stepName,
+      'nexagent.tool': meta.tool,
+      'nexagent.action': meta.action,
+      ...(meta.attempt !== undefined && { 'nexagent.attempt': meta.attempt }),
+    });
+    try {
+      const result = await fn();
+      const latencyMs = Date.now() - start;
+      span.setAttribute('nexagent.latency_ms', latencyMs);
+      span.setStatus({ code: SpanStatusCode.OK });
+      span.end();
+      tracePipelineStep({ ...meta, status: 'COMPLETED', latencyMs });
+      return result;
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      const latencyMs = Date.now() - start;
+      const isRetryable = err instanceof Error && err.name === 'RetryableError';
+      if (isRetryable) {
+        span.addEvent('retryable_error', { 'nexagent.error': error });
+        span.setStatus({ code: SpanStatusCode.ERROR, message: error });
+        span.end();
+      } else {
+        span.setStatus({ code: SpanStatusCode.ERROR, message: error });
+        span.setAttribute('nexagent.error', error);
+        span.end();
+        tracePipelineStep({ ...meta, status: 'FAILED', latencyMs, error });
+      }
+      throw err;
+    }
+  });
 }

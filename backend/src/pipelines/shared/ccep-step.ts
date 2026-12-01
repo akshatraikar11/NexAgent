@@ -81,6 +81,7 @@ export function makeCcepEvaluateStep(options: MakeCcepEvaluateStepOptions): Step
 
       ctx.historicalErrorRate = historicalErrorRate;
       ctx.actionReversibilityWeight = sig.reversibility;
+      ctx.guardrailFlagCount = guardrailCount;
 
       const scoreResult = computeCCEPScore(
         {
@@ -102,6 +103,7 @@ export function makeCcepEvaluateStep(options: MakeCcepEvaluateStepOptions): Step
 
       ctx.ccepScore = scoreResult.ccepScore;
       ctx.threshold = scoreResult.threshold;
+      ctx.normalizedGuardrailScore = scoreResult.signalBreakdown.normalizedGuardrailScore;
       ctx.decision = finalDecision;
       ctx.signalBreakdown = signalBreakdownWithVersion;
       ctx.stepResults['ccep_evaluate'] = {

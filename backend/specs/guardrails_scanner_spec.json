@@ -1,7 +1,32 @@
 {
   "title": "Guardrails Scanner Specification",
-  "version": "1.0.0",
-  "description": "Plain text and JSON regex pattern specification for PII, SQL Injection, and Prompt Injection detection in TypeScript/Node without requiring Python NER libraries.",
+  "version": "1.1.0",
+  "description": "Hybrid Trie pre-pass + regex pattern specification for PII, SQL Injection, and Prompt Injection detection in TypeScript/Node.",
+  "profiles": {
+    "default": {
+      "description": "Standard profile applied to tickets, alerts, logs, and LLM responses.",
+      "triePrePass": true,
+      "skipPatterns": []
+    },
+    "diff": {
+      "description": "Code diff profile used by MergeGate added-line scanning; skips sql_comment to avoid false positives on code comments and CLI flags.",
+      "triePrePass": true,
+      "skipPatterns": ["sql_comment"]
+    }
+  },
+  "trie_signatures": {
+    "SQL_INJECTION": [
+      "drop table", "union select", "union all select", "or '1'='1'", "or 1=1",
+      "delete from", "exec(", "execute(", "xp_cmdshell", "waitfor delay"
+    ],
+    "PROMPT_INJECTION": [
+      "ignore previous instructions", "ignore all previous instructions",
+      "disregard above instructions", "disregard the above instructions",
+      "reveal system prompt", "reveal the system prompt",
+      "show system prompt", "print system prompt", "output system prompt",
+      "developer mode", "jailbreak", "you are now a unrestricted"
+    ]
+  },
   "normalization": {
     "formula": "min(flagCount, 3) / 3",
     "range": [0.0, 1.0],
@@ -68,7 +93,7 @@
         },
         {
           "name": "sql_comment",
-          "regex": "--|\\/\\*",
+          "regex": "(?<!-)--(?:[ \\t]|$|\\r|\\n)|\\/\\*",
           "flags": "g"
         }
       ]

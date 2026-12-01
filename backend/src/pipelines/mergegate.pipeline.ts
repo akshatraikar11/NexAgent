@@ -206,7 +206,13 @@ export const MERGEGATE_STEPS: Step[] = [
       let diffScan: unknown = { flagCount: 0, flags: [], normalizedScore: 0 };
       try {
         const diff = await githubConnector.getDiff(prIdentifier);
-        const scan = scanGuardrails(diff);
+        const addedLines = diff
+          .split('\n')
+          .filter((line) => line.startsWith('+') && !line.startsWith('+++'))
+          .map((line) => line.slice(1))
+          .join('\n');
+        const scanTarget = addedLines.trim().length > 0 ? addedLines : diff;
+        const scan = scanGuardrails(scanTarget, { profile: 'diff' });
         diffGuardrailFlagCount = scan.flagCount;
         diffScan = scan;
         if (diffGuardrailFlagCount > 0) {
@@ -324,9 +330,15 @@ export const MERGEGATE_STEPS: Step[] = [
       );
       const priorErrorRate = touchesHighRisk ? 0.45 : 0.25;
       const categoryName = touchesHighRisk ? 'MERGEGATE:high_risk' : 'MERGEGATE:routine';
+      const diffScan = ctx.metadata['diffGuardrailScan'] as { flags?: Array<{ category: string; patternName: string }> } | undefined;
+      if (diffScan?.flags && diffScan.flags.length > 0) {
+        const diffFlagLabels = diffScan.flags.map((f) => `DIFF:${f.category}:${f.patternName}`);
+        ctx.guardrailFlags = Array.from(new Set([...(ctx.guardrailFlags || []), ...diffFlagLabels]));
+      }
+      const totalFlags = (ctx.guardrailFlagCount ?? 0) + Number(ctx.metadata['diffGuardrailFlagCount'] ?? 0);
       const guardrailFlagCount = touchesHighRisk
-        ? Math.max(ctx.guardrailFlagCount, 2)
-        : ctx.guardrailFlagCount;
+        ? Math.max(totalFlags, 2)
+        : totalFlags;
 
       return {
         confidence: ctx.modelConfidence,

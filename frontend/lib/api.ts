@@ -256,6 +256,11 @@ export interface Decision {
   createdAt: string;
   ticket?: Ticket;
   humanOverrides?: HumanOverride[];
+  pipelineRun?: {
+    id: string;
+    type: string;
+    context?: Record<string, unknown>;
+  } | null;
 }
 
 export interface HumanOverride {

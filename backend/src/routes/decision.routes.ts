@@ -15,7 +15,11 @@ decisionRouter.get('/', authenticateJWT, async (req: AuthenticatedRequest, res: 
     const [decisions, total] = await Promise.all([
       prisma.decision.findMany({
         orderBy: { createdAt: 'desc' },
-        include: { ticket: true, humanOverrides: { include: { operator: true } } },
+        include: {
+          ticket: true,
+          humanOverrides: { include: { operator: true } },
+          pipelineRun: { select: { id: true, type: true, context: true } },
+        },
         take: limit,
         skip,
       }),
