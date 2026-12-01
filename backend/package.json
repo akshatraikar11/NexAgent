@@ -24,7 +24,8 @@
     "eval:orchestrator": "tsx scripts/eval_orchestrator_vs_naive.ts",
     "eval:kb": "tsx scripts/eval_kb_impact.ts",
     "eval:all": "python fit_weights.py && tsx scripts/eval_orchestrator_vs_naive.ts && tsx scripts/eval_kb_impact.ts",
-    "gen:metrics": "tsx scripts/gen-metrics.ts",    "demo": "tsx scripts/demo_all_workflows.ts",
+    "gen:metrics": "tsx scripts/gen-metrics.ts",
+    "demo": "tsx scripts/demo_all_workflows.ts",
     "demo:feedback": "tsx scripts/demo_feedback_loop.ts",
     "demo:flip": "tsx scripts/demo_decision_flip.ts",
     "package": "cd .. && git archive -o NexAgent-submission.zip HEAD && npx tsx backend/scripts/verify-package.ts NexAgent-submission.zip"
@@ -60,6 +61,7 @@
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^22.9.0",
     "@types/supertest": "^6.0.2",
+    "@vitest/coverage-v8": "^2.1.9",
     "depcheck": "^1.4.7",
     "knip": "^6.34.0",
     "pino-pretty": "^13.1.3",
