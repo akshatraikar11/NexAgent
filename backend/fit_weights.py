@@ -683,7 +683,10 @@ def record_weights_to_backend(w1, w2, w3, w4):
     """Optionally POST fitted weights to NexAgent backend for WeightHistory tracking."""
     import urllib.request
     backend_url = os.environ.get("BACKEND_URL", "http://localhost:3001")
-    secret = os.environ.get("FIT_WEIGHTS_SECRET", "nexagent_fit_weights_internal")
+    secret = os.environ.get("FIT_WEIGHTS_SECRET", "").strip()
+    if not secret:
+        print("[OUTPUT] FIT_WEIGHTS_SECRET not set — skipping backend weight-history upload")
+        return
     payload = json.dumps({"w1": w1, "w2": w2, "w3": w3, "w4": w4, "source": "fit_weights"}).encode("utf-8")
     req = urllib.request.Request(
         f"{backend_url}/settings/record-fitted-weights",

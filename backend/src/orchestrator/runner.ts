@@ -147,7 +147,7 @@ async function executeStep(
         traceCCEPDecision({
           runId,
           ccepScore: context.ccepScore,
-          threshold: context.threshold,
+          threshold: context.threshold ?? 0.32,
           decision: context.decision,
           modelConfidence: context.modelConfidence,
           dualModelAgreed: context.dualModelAgreed,

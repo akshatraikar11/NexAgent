@@ -113,7 +113,7 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
   makeGuardrailStep({ dependsOn: ['fetch_build_history', 'classify_error'] }),
   makeCcepEvaluateStep({
     dependsOn: ['run_guardrails'],
-    signals: (ctx) => {
+    signals: (ctx, policy) => {
       const build = ctx.metadata['build'] as { environment: string; errorType: string } | undefined;
       const rawConf = typeof ctx.metadata['rawLlmConfidence'] === 'number'
         ? (ctx.metadata['rawLlmConfidence'] as number)
@@ -141,7 +141,8 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
       // Production deploys are high-reversibility risk
       const actionType = build?.environment === 'production' ? 'prod_deploy' : 'status_change';
       const actionReversibilityWeight = getActionReversibilityWeight(
-        ctx.actionType || actionType
+        ctx.actionType || actionType,
+        policy.reversibilityMap
       );
 
       return {

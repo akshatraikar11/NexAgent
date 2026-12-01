@@ -1,29 +1,40 @@
+import crypto from 'crypto';
 import { Router, Response, Request } from 'express';
-import { prisma } from '../db/client.js';
-import { isDatabaseConnected } from '../db/client.js';
+import { prisma, isDatabaseConnected } from '../db/client.js';
 import { loadCCEPWeights } from '../ccep/weights.js';
+import { getActivePolicy, invalidatePolicyCache } from '../ccep/policy.js';
 import { DEFAULT_REVERSIBILITY_MAP } from '../ccep/signals.js';
 import { DEFAULT_CCEP_THRESHOLD } from '../ccep/constants.js';
-import { UpdateSettingsInputSchema } from '../schemas/settings.schema.js';
+import { UpdateSettingsInputSchema, CCEPWeightsSchema } from '../schemas/settings.schema.js';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { config } from '../config/index.js';
 import { z } from 'zod';
 
 export const settingsRouter = Router();
 
+function secretsEqual(provided: unknown, expected: string): boolean {
+  if (typeof provided !== 'string' || !expected) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 settingsRouter.get('/', authenticateJWT, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
-    const settings = await prisma.settings.findUnique({
-      where: { id: 'singleton' },
-    });
-
-    const weights = loadCCEPWeights();
+    const policy = await getActivePolicy();
+    let updatedAt = new Date().toISOString();
+    if (await isDatabaseConnected()) {
+      const settings = await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { updatedAt: true } });
+      if (settings?.updatedAt) updatedAt = settings.updatedAt.toISOString();
+    }
 
     res.json({
-      ccepThreshold: settings?.ccepThreshold ?? DEFAULT_CCEP_THRESHOLD,
-      weights: settings?.weights ?? weights,
-      reversibilityMap: settings?.reversibilityMap ?? DEFAULT_REVERSIBILITY_MAP,
-      updatedAt: settings?.updatedAt ? settings.updatedAt.toISOString() : new Date().toISOString(),
+      version: policy.version,
+      ccepThreshold: policy.threshold,
+      weights: policy.weights,
+      reversibilityMap: policy.reversibilityMap,
+      updatedAt,
     });
   } catch (error) {
     next(error);
@@ -33,21 +44,26 @@ settingsRouter.get('/', authenticateJWT, async (req: AuthenticatedRequest, res: 
 settingsRouter.put('/', authenticateJWT, requireRole('ADMIN'), async (req: AuthenticatedRequest, res: Response, next) => {
   try {
     const input = UpdateSettingsInputSchema.parse(req.body);
+    const defaultWeights = loadCCEPWeights();
 
     const settings = await prisma.settings.upsert({
       where: { id: 'singleton' },
       update: {
+        version: { increment: 1 },
         ...(input.ccepThreshold !== undefined && { ccepThreshold: input.ccepThreshold }),
         ...(input.weights !== undefined && { weights: JSON.parse(JSON.stringify(input.weights)) }),
         ...(input.reversibilityMap !== undefined && { reversibilityMap: JSON.parse(JSON.stringify(input.reversibilityMap)) }),
       },
       create: {
         id: 'singleton',
+        version: 1,
         ccepThreshold: input.ccepThreshold ?? DEFAULT_CCEP_THRESHOLD,
-        weights: JSON.parse(JSON.stringify(input.weights ?? loadCCEPWeights())),
+        weights: JSON.parse(JSON.stringify(input.weights ?? defaultWeights)),
         reversibilityMap: JSON.parse(JSON.stringify(input.reversibilityMap ?? DEFAULT_REVERSIBILITY_MAP)),
       },
     });
+
+    invalidatePolicyCache();
 
     // Record weight history entry whenever weights are updated
     if (input.weights) {
@@ -78,8 +94,6 @@ settingsRouter.put('/', authenticateJWT, requireRole('ADMIN'), async (req: Authe
 /**
  * GET /settings/weight-history
  * Returns time-series of w1–w4 weight changes for the Weight Drift Analytics page.
- * Each entry: { id, w1, w2, w3, w4, source, createdAt }
- * If DB is offline, returns empty array (documented in DEVIATIONS.md).
  */
 settingsRouter.get('/weight-history', authenticateJWT, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
@@ -100,23 +114,30 @@ settingsRouter.get('/weight-history', authenticateJWT, async (req: Authenticated
   }
 });
 
-const FittedWeightsSchema = z.object({
-  w1: z.number(),
-  w2: z.number(),
-  w3: z.number(),
-  w4: z.number(),
-  source: z.enum(['fit_weights', 'manual']).default('fit_weights'),
-});
+const FittedWeightsSchema = CCEPWeightsSchema.and(
+  z.object({
+    source: z.enum(['fit_weights', 'manual']).default('fit_weights'),
+  })
+);
 
 /**
  * POST /settings/record-fitted-weights
  * Called by fit_weights.py after offline fitting to record WeightHistory.
- * Protected by X-Fit-Weights-Secret header (not JWT — offline script has no token).
+ * Fails closed when FIT_WEIGHTS_SECRET is unset (503) and uses timing-safe equality.
  */
 settingsRouter.post('/record-fitted-weights', async (req: Request, res: Response, next) => {
   try {
-    const secret = req.headers['x-fit-weights-secret'];
-    if (secret !== config.fitWeightsSecret) {
+    const expectedSecret = process.env.FIT_WEIGHTS_SECRET ?? config.fitWeightsSecret;
+    if (!expectedSecret) {
+      res.status(503).json({
+        error: 'SERVICE_UNAVAILABLE',
+        message: 'FIT_WEIGHTS_SECRET is not configured on server',
+      });
+      return;
+    }
+
+    const provided = req.headers['x-fit-weights-secret'];
+    if (!secretsEqual(provided, expectedSecret)) {
       res.status(401).json({ error: 'Invalid fit-weights secret' });
       return;
     }
@@ -127,14 +148,19 @@ settingsRouter.post('/record-fitted-weights', async (req: Request, res: Response
     if (dbConnected) {
       await prisma.settings.upsert({
         where: { id: 'singleton' },
-        update: { weights: { w1: input.w1, w2: input.w2, w3: input.w3, w4: input.w4 } },
+        update: {
+          version: { increment: 1 },
+          weights: { w1: input.w1, w2: input.w2, w3: input.w3, w4: input.w4 },
+        },
         create: {
           id: 'singleton',
+          version: 1,
           ccepThreshold: DEFAULT_CCEP_THRESHOLD,
           weights: { w1: input.w1, w2: input.w2, w3: input.w3, w4: input.w4 },
           reversibilityMap: DEFAULT_REVERSIBILITY_MAP,
         },
       });
+      invalidatePolicyCache();
 
       await prisma.weightHistory.create({
         data: {

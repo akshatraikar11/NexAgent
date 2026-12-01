@@ -181,12 +181,13 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
   makeGuardrailStep({ dependsOn: ['generate_response'] }),
   makeCcepEvaluateStep({
     dependsOn: ['run_guardrails'],
-    signals: (ctx) => {
+    signals: (ctx, policy) => {
       const severity = String(ctx.metadata['incidentSeverity'] || 'P2') as 'P0' | 'P1' | 'P2' | 'P3';
       const priorErrorRate = severity === 'P0' || severity === 'P1' ? 0.65 : severity === 'P2' ? 0.40 : 0.15;
 
       const actionReversibilityWeight = getActionReversibilityWeight(
-        ctx.actionType || (severity === 'P0' ? 'prod_deploy' : 'slack_notification')
+        ctx.actionType || (severity === 'P0' ? 'prod_deploy' : 'slack_notification'),
+        policy.reversibilityMap
       );
       const severityHint = severityToReversibilityHint(severity);
       const effectiveReversibility = Math.max(actionReversibilityWeight, severityHint);

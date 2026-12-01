@@ -126,8 +126,11 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
   makeGuardrailStep({ dependsOn: ['generate_response'] }),
   makeCcepEvaluateStep({
     dependsOn: ['run_guardrails'],
-    signals: (ctx) => {
-      let actionReversibilityWeight = getActionReversibilityWeight(ctx.actionType || 'jira_comment');
+    signals: (ctx, policy) => {
+      let actionReversibilityWeight = getActionReversibilityWeight(
+        ctx.actionType || 'jira_comment',
+        policy.reversibilityMap
+      );
       let effectiveConfidence = ctx.modelConfidence;
       let minErrorRate: number | undefined;
 

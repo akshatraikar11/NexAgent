@@ -9,6 +9,7 @@
  */
 
 import { Step, PipelineContext } from '../orchestrator/types.js';
+import type { ActivePolicy } from '../ccep/policy.js';
 import { GitHubMCPConnector, GitHubMergeConflictError } from '../mcp/github.connector.js';
 import { SlackMCPConnector } from '../mcp/slack.connector.js';
 import { generateDualLLMResponse } from '../llm/router.js';
@@ -98,7 +99,10 @@ export function verifyMergeFreshness(
  * Evaluate the four explicit merge preconditions against the pipeline context.
  * Pure function of the context — no I/O — so it is directly unit-testable.
  */
-export function evaluateMergePreconditions(ctx: PipelineContext): MergePreconditions {
+export function evaluateMergePreconditions(
+  ctx: PipelineContext,
+  policy?: ActivePolicy
+): MergePreconditions {
   const pr = ctx.metadata['pr'] as {
     prNumber: number; filesChanged: number; additions: number; deletions: number;
     ciStatus: string; baseBranch: string;
@@ -309,13 +313,14 @@ export const MERGEGATE_STEPS: Step[] = [
   makeGuardrailStep({ dependsOn: ['assess_risk'] }),
   makeCcepEvaluateStep({
     dependsOn: ['run_guardrails'],
-    signals: (ctx) => {
+    signals: (ctx, policy) => {
       const touchesHighRisk = ctx.metadata['touchesHighRisk'] as boolean;
-      const preconditions = evaluateMergePreconditions(ctx);
+      const preconditions = evaluateMergePreconditions(ctx, policy);
       ctx.metadata['mergePreconditions'] = preconditions;
 
       const actionReversibilityWeight = getActionReversibilityWeight(
-        ctx.actionType || 'auto_merge_pr'
+        ctx.actionType || 'auto_merge_pr',
+        policy.reversibilityMap
       );
       const priorErrorRate = touchesHighRisk ? 0.45 : 0.25;
       const categoryName = touchesHighRisk ? 'MERGEGATE:high_risk' : 'MERGEGATE:routine';

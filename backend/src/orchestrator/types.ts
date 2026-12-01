@@ -41,7 +41,7 @@ export interface PipelineContext {
   historicalErrorRate: number;
   actionReversibilityWeight: number;
   ccepScore: number;
-  threshold: number;
+  threshold?: number;
   decision: 'AUTO_RESOLVE' | 'ESCALATE' | 'PENDING' | 'AUTO_RESOLVE_FAILED_VERIFICATION';
   signalBreakdown?: Record<string, number>;
   stepResults: Record<string, unknown>;

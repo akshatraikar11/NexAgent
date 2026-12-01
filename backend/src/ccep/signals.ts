@@ -1,12 +1,8 @@
 import { prisma } from '../db/client.js';
+import { DEFAULT_REVERSIBILITY_MAP } from './constants.js';
+import { getCachedPolicySync } from './policy.js';
 
-export const DEFAULT_REVERSIBILITY_MAP: Record<string, number> = {
-  slack_notification: 0.1,
-  jira_comment: 0.3,
-  auto_merge_pr: 0.3, // Reversibility weight: 0.30 (in Git, merges to feature/dev branches are 1-click reversible via git revert without prod deployment risk)
-  status_change: 0.5,
-  prod_deploy: 1.0,
-};
+export { DEFAULT_REVERSIBILITY_MAP };
 
 /**
  * Computes calibrated model confidence from dual LLM evaluations
@@ -292,14 +288,17 @@ export async function resolveCategory(categoryIdOrName?: string) {
 }
 
 /**
- * Get action reversibility weight from action type
+ * Get action reversibility weight from action type (reading active cached policy map when present)
  */
 export function getActionReversibilityWeight(
   actionType: string,
   customMap?: Record<string, number>
 ): number {
-  const map = customMap || DEFAULT_REVERSIBILITY_MAP;
-  return map[actionType] ?? 0.5; // Default to medium risk (0.5) if unlisted
+  if (customMap) {
+    return customMap[actionType] ?? 0.5;
+  }
+  const policyMap = getCachedPolicySync().reversibilityMap;
+  return policyMap[actionType] ?? DEFAULT_REVERSIBILITY_MAP[actionType] ?? 0.5;
 }
 
 /**

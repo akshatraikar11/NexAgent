@@ -111,7 +111,7 @@ export const CI_TRIAGE_STEPS: Step[] = [
   makeGuardrailStep({ dependsOn: ['fetch_test_history', 'analyze_failure'] }),
   makeCcepEvaluateStep({
     dependsOn: ['run_guardrails'],
-    signals: (ctx) => {
+    signals: (ctx, policy) => {
       const rawConf = typeof ctx.metadata['rawLlmConfidence'] === 'number'
         ? (ctx.metadata['rawLlmConfidence'] as number)
         : ctx.modelConfidence;
@@ -137,8 +137,8 @@ export const CI_TRIAGE_STEPS: Step[] = [
       const priorErrorRate = likelyRegression ? 0.60 : 0.20;
       const categoryName = likelyRegression ? 'CI:regression' : 'CI:flaky';
       const actionReversibilityWeight = likelyRegression
-        ? Math.max(getActionReversibilityWeight(ctx.actionType || 'status_change'), 0.75)
-        : getActionReversibilityWeight(ctx.actionType || 'status_change');
+        ? Math.max(getActionReversibilityWeight(ctx.actionType || 'status_change', policy.reversibilityMap), 0.75)
+        : getActionReversibilityWeight(ctx.actionType || 'status_change', policy.reversibilityMap);
 
       return {
         confidence: adjustedConfidence,

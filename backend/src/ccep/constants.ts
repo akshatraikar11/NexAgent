@@ -37,6 +37,14 @@
  */
 export const DEFAULT_CCEP_THRESHOLD = 0.32;
 
+export const DEFAULT_REVERSIBILITY_MAP: Record<string, number> = {
+  slack_notification: 0.1,
+  jira_comment: 0.3,
+  auto_merge_pr: 0.3,
+  status_change: 0.5,
+  prod_deploy: 1.0,
+};
+
 /**
  * MERGEGATE_THRESHOLD — policy gate for PR auto-merge decisions.
  *

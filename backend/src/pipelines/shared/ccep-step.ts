@@ -1,14 +1,9 @@
 import { Step, PipelineContext } from '../../orchestrator/types.js';
 import { computeCCEPScore, CCEPScoreResult } from '../../ccep/scorer.js';
-import { loadCCEPWeights, CCEPWeights } from '../../ccep/weights.js';
+import { ActivePolicy, getActivePolicy } from '../../ccep/policy.js';
 import { ensureCategory, getBlendedErrorRate } from '../../ccep/signals.js';
-import { config } from '../../config/index.js';
 
-export interface ActivePolicySnapshot {
-  weights: CCEPWeights;
-  threshold: number;
-  version: number;
-}
+export type ActivePolicySnapshot = ActivePolicy;
 
 export interface CCEPSignalInput {
   confidence: number;
@@ -38,8 +33,8 @@ export interface MakeCcepEvaluateStepOptions {
 
 /**
  * Factory creating the shared `ccep_evaluate` step across all decision pipelines.
- * Ensures category linkage, evaluates blended/windowed/decayed error rate,
- * computes CCEP risk score, and stamps `policyVersion` into `signalBreakdown`.
+ * Loads active DB/fallback policy, resolves category & blended error rate,
+ * computes CCEP score, and stamps `policyVersion` into `signalBreakdown`.
  */
 export function makeCcepEvaluateStep(options: MakeCcepEvaluateStepOptions): Step {
   return {
@@ -49,12 +44,7 @@ export function makeCcepEvaluateStep(options: MakeCcepEvaluateStepOptions): Step
     maxRetries: 3,
     ...(options.dependsOn !== undefined ? { dependsOn: options.dependsOn } : {}),
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
-      const weights = loadCCEPWeights();
-      const policy: ActivePolicySnapshot = {
-        weights,
-        threshold: config.ccepThreshold,
-        version: 1,
-      };
+      const policy = await getActivePolicy();
 
       const sig = await options.signals(ctx, policy);
 
@@ -77,7 +67,16 @@ export function makeCcepEvaluateStep(options: MakeCcepEvaluateStepOptions): Step
         historicalErrorRate = Math.max(historicalErrorRate, sig.minErrorRate);
       }
 
-      const effectiveThreshold = ctx.threshold ?? policy.threshold;
+      // Only respect ctx.threshold if explicitly supplied (or constructed directly by non-queue unit tests)
+      const builtAtEnqueue = ctx.metadata?.constructedViaBuildContext === true;
+      const hasExplicitOverride =
+        ctx.metadata?.explicitThreshold === true ||
+        (!builtAtEnqueue && typeof ctx.threshold === 'number');
+      const effectiveThreshold =
+        hasExplicitOverride && typeof ctx.threshold === 'number'
+          ? ctx.threshold
+          : policy.threshold;
+
       const guardrailCount = sig.guardrailFlagCount ?? ctx.guardrailFlagCount ?? 0;
 
       ctx.historicalErrorRate = historicalErrorRate;
@@ -109,6 +108,7 @@ export function makeCcepEvaluateStep(options: MakeCcepEvaluateStepOptions): Step
         ...scoreResult,
         signalBreakdown: signalBreakdownWithVersion,
         decision: finalDecision,
+        policyVersion: policy.version,
         ...(post?.extraStepResult || {}),
       };
 

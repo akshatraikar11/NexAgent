@@ -1,6 +1,4 @@
 import { PipelineContext, PipelineType } from './types.js';
-import { config } from '../config/index.js';
-import { MERGEGATE_THRESHOLD } from '../ccep/constants.js';
 
 export interface BuildInitialContextInput {
   runId: string;
@@ -19,15 +17,18 @@ export interface BuildInitialContextInput {
 /**
  * Builds the canonical initial PipelineContext for both API-triggered and
  * webhook-triggered pipeline runs, avoiding duplicated literal boilerplate.
+ * Does NOT bake `threshold` into context unless the caller explicitly provides an override,
+ * so live DB Settings changes take effect immediately at execution time.
  */
 export function buildInitialContext(
   pipelineType: PipelineType,
   input: BuildInitialContextInput
 ): PipelineContext {
-  const defaultThreshold =
-    pipelineType === 'MERGEGATE' ? MERGEGATE_THRESHOLD : config.ccepThreshold;
   const hasExplicitThreshold = typeof input.threshold === 'number';
-  const metadata: Record<string, unknown> = { ...(input.metadata || {}) };
+  const metadata: Record<string, unknown> = {
+    ...(input.metadata || {}),
+    constructedViaBuildContext: true,
+  };
   if (hasExplicitThreshold) {
     metadata.explicitThreshold = true;
   }
@@ -43,7 +44,7 @@ export function buildInitialContext(
     category: input.category,
     categoryId: input.categoryId,
     actionType: input.actionType,
-    threshold: input.threshold ?? defaultThreshold,
+    ...(hasExplicitThreshold ? { threshold: input.threshold } : {}),
     kbMatches: [],
     llmResponse: '',
     geminiConfidence: 0,

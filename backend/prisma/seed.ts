@@ -14,10 +14,36 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
+import fs from 'fs';
+import path from 'path';
 
 dotenv.config();
 
 const prisma = new PrismaClient();
+
+function readSeedWeights(): { weights: Record<string, number>; threshold: number } {
+  const weightsPath = path.resolve(process.cwd(), 'weights.json');
+  try {
+    if (fs.existsSync(weightsPath)) {
+      const parsed = JSON.parse(fs.readFileSync(weightsPath, 'utf-8'));
+      return {
+        weights: {
+          w1: parsed.w1 ?? 0.2562,
+          w2: parsed.w2 ?? 0.226,
+          w3: parsed.w3 ?? 0.1677,
+          w4: parsed.w4 ?? 0.3502,
+        },
+        threshold: typeof parsed.threshold === 'number' ? parsed.threshold : 0.32,
+      };
+    }
+  } catch {
+    // fallback below
+  }
+  return {
+    weights: { w1: 0.2562, w2: 0.226, w3: 0.1677, w4: 0.3502 },
+    threshold: 0.32,
+  };
+}
 
 async function main() {
   const adminPassword = process.env.ADMIN_PASSWORD;
@@ -67,6 +93,26 @@ async function main() {
     });
     console.log(`[SEED] Category ready: ${result.name} (id: ${result.id})`);
   }
+
+  const { weights, threshold } = readSeedWeights();
+  const settings = await prisma.settings.upsert({
+    where: { id: 'singleton' },
+    update: {}, // Preserve any custom operator threshold/weights already configured
+    create: {
+      id: 'singleton',
+      version: 1,
+      ccepThreshold: threshold,
+      weights,
+      reversibilityMap: {
+        slack_notification: 0.1,
+        jira_comment: 0.3,
+        auto_merge_pr: 0.3,
+        status_change: 0.5,
+        prod_deploy: 1.0,
+      },
+    },
+  });
+  console.log(`[SEED] Settings singleton ready (threshold: ${settings.ccepThreshold}, version: ${settings.version})`);
 }
 
 main()

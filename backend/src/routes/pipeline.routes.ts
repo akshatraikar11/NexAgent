@@ -7,6 +7,7 @@ import { buildInitialContext } from '../orchestrator/build-context.js';
 import { PipelineType } from '../orchestrator/types.js';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { config } from '../config/index.js';
+import { getActivePolicy } from '../ccep/policy.js';
 import { pipelineQueue } from '../orchestrator/queue/pipeline-queue.service.js';
 import { getPipelinePriority } from '../orchestrator/queue/priorities.js';
 import { bootstrapQueueWorkers } from '../orchestrator/queue/bootstrap.js';
@@ -127,11 +128,13 @@ pipelineRouter.get('/:runId', authenticateJWT, async (req: AuthenticatedRequest,
     const stepResults = (runContext.stepResults as Record<string, { liveHostTelemetry?: unknown }>) || {};
     const liveHostTelemetry = metadata.liveHostTelemetry || stepResults['execute_or_escalate']?.liveHostTelemetry;
 
+    const activePolicy = decision ? null : await getActivePolicy();
+
     res.json({
       ...run,
       decision: decision?.decision ?? 'PENDING',
       ccepScore: decision?.ccepScore ?? 0,
-      threshold: decision?.threshold ?? config.ccepThreshold,
+      threshold: decision?.threshold ?? activePolicy?.threshold ?? config.ccepThreshold,
       isMockLLM: (metadata.isMockLLM as boolean | undefined) ?? (config.mockMode || !config.geminiApiKey),
       liveHostTelemetry,
     });
