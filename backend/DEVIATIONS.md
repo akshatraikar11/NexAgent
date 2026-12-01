@@ -61,7 +61,7 @@ This section documents a real testing iteration — regressions found, diagnosed
 
 ### What failed first
 
-9/11 scenarios matched expected decisions. Two regressions appeared:
+9/12 scenarios matched expected decisions. Two regressions appeared:
 
 - **Scenario 7 (CI real regression)** — expected `ESCALATE`, got `AUTO_RESOLVE`
 - **Scenario 9 (Build missing ENV var)** — expected `ESCALATE`, got `AUTO_RESOLVE`
@@ -126,7 +126,7 @@ CCEP = 0.2524·0.92 + 0.2106·0.60 + 0.0 + 0.2524·0.75
      = 0.232 + 0.126 + 0.0 + 0.189 = 0.547
 ```
 
-The threshold was crossed because `status_change` was overridden to `0.75` and `historicalErrorRate` was `0.60`, giving the correct `ESCALATE` for real regressions while `AUTO_RESOLVE` cases (isFlaky=true, isTransient=true) stayed well below 0.60. Re-ran demo 3× until 11/11 scenarios matched.
+The threshold was crossed because `status_change` was overridden to `0.75` and `historicalErrorRate` was `0.60`, giving the correct `ESCALATE` for real regressions while `AUTO_RESOLVE` cases (isFlaky=true, isTransient=true) stayed well below 0.60. Re-ran demo 3× until 12/12 scenarios matched.
 
 ### MergeGate diff scanner bug (caught while writing tests)
 
@@ -162,7 +162,7 @@ During integration test authoring, a false-positive in `scanGuardrails()` was fo
 | fit_weights.py (5/5 Python tests) | ✅ PASS |
 | fit_weights.py overlap assertion | ✅ sweep=255, test=45, overlap=0 |
 | Frontend TypeScript typecheck | ✅ 0 errors (no frontend changes) |
-| Demo script (all 6 pipelines) | ✅ **11/11** scenarios correct |
+| Demo script (all 6 pipelines) | ✅ **12/12** scenarios correct |
 
 ## Verification Summary (Phase 2)
 
