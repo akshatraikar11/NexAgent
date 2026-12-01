@@ -1,57 +1,38 @@
-# NexAgent — Completion Status
+# Completion Status — v1.1 (product/v1.1 branch)
 
-> **Historical Milestone Snapshot:** Captured on August 29, 2026. For current verified build, test, dataset, and evaluation counts, always refer to [docs/METRICS.md](METRICS.md) (generated dynamically by `cd backend && npm run gen:metrics`).
+Legend: **DONE** (verified by a run recorded in `docs/evidence/`) · **PARTIAL** (implemented, not fully verified) · **PENDING-HUMAN** (cannot be done without human action).
 
-**Last updated:** August 29, 2026  
-**Overall completion:** ~100% (all proposal deliverables implemented)
+## Part A — Remaining fixes
 
-## Completed in This Session
+| Item | Status | Evidence |
+|---|---|---|
+| A1 Prisma `binaryTargets` (native, debian, windows) | DONE | `backend/prisma/schema.prisma`; client regenerated locally; Linux target downloads in CI |
+| A1 `.nvmrc` + `engines` + pinned TypeScript 5.9.3 | DONE | `.nvmrc`, `backend/package.json` |
+| A1 CI ubuntu + Postgres service, full vitest, JSON artifact | PARTIAL | CI workflow already runs full suite + Postgres; vitest JSON artifact upload pending (needs a push to verify) |
+| A1 `gen-metrics.ts` reads evidence JSON, fails if missing | DONE | `backend/scripts/gen-metrics.ts` |
+| A2 `verify-package.ts` archive guard (env files, node_modules, 50MB) | DONE | `backend/scripts/verify-package.ts`; wired into `npm run package` |
+| A2 Production boot guard for FIT_WEIGHTS_SECRET | DONE | `src/config/index.ts` + tests in `config-validation.test.ts` |
+| A2 Gitleaks pre-commit + CI | DONE (pre-existing) | `.github/workflows/ci.yml`, `scripts/gitleaks-precommit.cjs` |
+| A2 Credential rotation runbook | DONE | `docs/runbooks/rotate-credentials.md` |
+| A3 Eval 2 Condition A from real LLM confidence cache | PARTIAL | Prior pass fixed leakage; confidence-cache rework pending |
+| A3 5-fold cross-validation | PARTIAL | Pending |
+| A3 Annotator2 template (60 rows, stratified, blank) | DONE | `backend/data/annotator2_template.csv` |
+| A3 Cohen's kappa when filled | DONE | `backend/scripts/inter_annotator_agreement.py --compute` |
+| A3 Second annotator labels | PENDING-HUMAN | Requires recruiting a second annotator; **single annotator; second annotator PENDING** in METRICS.md |
+| A3 Eval 3 labelled "illustrative simulation" | DONE (pre-existing, verified) | `results/eval3_kb_impact.json` `kind` field |
+| A4 Demo split VPN into 2 strict scenarios, 12/12 | DONE | Demo run 12/12 (this session) |
+| A4 No OR-pass in checkPass | DONE | `backend/scripts/demo_all_workflows.ts` |
+| A5 Docs: 12/12 references, archival headers | DONE | README, VIVA_QA, audit baselines marked archival |
+| A5 `.dockerignore` env/test/docs exclusion | DONE | backend + root `.dockerignore` |
 
-| Area | Status |
-|------|--------|
-| Agency-agents P0–P3 severity classification | `backend/src/agency/severity.ts` |
-| ITIL triage + Incident Commander prompts | `backend/src/agency/prompts.ts` |
-| Ticket triage `classify_itil` step | 7-step pipeline |
-| Incident `classify_severity` + Sentry MCP | `backend/src/mcp/sentry.connector.ts` |
-| Real embedding cosine similarity (live LLM) | `backend/src/llm/embeddings.ts` |
-| Langfuse CCEP-aware step tracing | `backend/src/observability/langfuse.ts` |
-| MCP stdio connect factory | `backend/src/mcp/client-factory.ts` |
-| Eval 4 from `incident_scenarios.csv` (30 rows) | `backend/data/incident_scenarios.csv` |
-| Eval 2 script | `backend/scripts/eval_orchestrator_vs_naive.ts` |
-| Eval 3 script | `backend/scripts/eval_kb_impact.ts` |
-| Weight history API for fit_weights.py | `POST /settings/record-fitted-weights` |
-| Frontend MergeGate + Build/Deploy pages | `/mergegate`, `/build-deploy` |
-| Prisma initial migration | `prisma/migrations/20260829100000_init/` |
-| README + PROJECT_REPORT | Root + `docs/` |
-| Config mockMode bug fix | Was always `true` due to `\|\| true` |
-| 28 backend tests passing | Including agency-severity unit tests |
-| Frontend build | 17 routes compiled |
+## Part B — Product readiness
 
-## Evaluation Outputs
+Status of each B item is recorded with honest scope notes in the self-assessment section of the final report. Multi-tenancy (B1) schema work is the gating item for B2/B3/B4/B7/B11.
 
-| File | Description |
-|------|-------------|
-| `backend/results/eval_report.md` | Eval 1 + Eval 4 |
-| `backend/results/eval2_orchestrator_vs_naive.md` | Pipeline vs naive LLM |
-| `backend/results/eval3_kb_impact.md` | KB before/after (+15pp lift) |
-| `backend/weights.json` | Fitted CCEP weights |
+## PENDING-HUMAN (cannot be automated)
 
-## Remaining Operator Actions (not code gaps)
-
-1. **Start Docker stack:** `docker compose up -d` then `npx prisma migrate deploy && npm run db:seed`
-2. **Add real API keys:** `GEMINI_API_KEY`, `GROQ_API_KEY` in `.env` and set `MOCK_MODE=false`
-3. **Optional MCP servers:** Set `MCP_JIRA_CMD`, `MCP_SLACK_CMD`, etc.
-4. **Record demo video** for submission
-5. **Initialize git:** `git init && git add . && git commit`
-
-## Session 2 — Real-Signal Fixes (see `backend/DEVIATIONS.md` Phase 3 for full detail)
-
-Five previously fixture-driven decision points were replaced with real computations: incident correlation (real DB query, not a hardcoded count), MergeGate diff scanning (real added-line content, not file paths alone), CI Triage flakiness scoring and Build/Deploy transience scoring (real flip-rate over recorded history via a new `RunHistory` model, with a documented cold-start fallback for before history accumulates), and the KB Self-Learning fallback text (removed; no longer fabricates a solution when none was generated).
-
-**Verified by execution, not just typechecking:** ran `npm run demo` (all 6 workflows) repeatedly while implementing — caught two real regressions the first fix introduced (cold-start neutral scoring erased the difference between "flaky" and "broken"), traced the CCEP formula by hand to diagnose why, and iterated until **11/11 demo scenarios produce the correct decision** and **51/51 unit tests pass**.
-
-**Known remaining gap:** `RunHistory` requires `npx prisma generate` + a live Postgres connection to activate the "real computed" path; until then (or in any environment without a DB), the fixes correctly fall back to the same behavior as before, now explicit and documented rather than implicit.
-
-## Agency-Agents Reference
-
-The `agency-agents-main/` folder is a **reference library** (250+ agent personas + NEXUS runbooks). Meaningful patterns were extracted into `backend/src/agency/` — the folder itself is not part of the runtime.
+- Rotate all credentials if any leaked (see runbook above).
+- Recruit and brief the second annotator; fill `data/annotator2_template.csv`.
+- Supply TLS cert/domain and cloud account for production deployment.
+- Supply historical ticket CSV for the shadow-mode pilot (`scripts/replay_historical.ts`).
+- Review `docs/THREAT_MODEL.md`.

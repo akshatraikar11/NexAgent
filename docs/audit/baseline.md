@@ -1,3 +1,7 @@
+> **ARCHIVAL — SUPERSEDED.** This snapshot reflects the state at its capture date and is kept for history only. Current metrics live in docs/METRICS.md (regenerate via cd backend && npm run gen:metrics).
+
+---
+
 # NexAgent hardening baseline
 
 Recorded: 2026-11-29 on branch `hardening/nexagent` (Windows, local Postgres available).
@@ -33,3 +37,4 @@ CI today (`npx vitest run tests/unit/` only) already omits the integration/db fi
 ## Demo
 
 `npm run demo` reported `Workflow demo: 11/11 scenarios PASS (100%)`.
+

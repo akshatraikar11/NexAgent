@@ -10,7 +10,7 @@
 | Metric | Measured Value | Source |
 | :----- | :------------- | :----- |
 | Backend Vitest test files | **44** | `npx vitest run --reporter=json` |
-| Backend Vitest passing tests | **259/259** (0 failed) | `npx vitest run --reporter=json` |
+| Backend Vitest passing tests | **260/260** (0 failed) | `npx vitest run --reporter=json` |
 | Backend workflow pipelines | **6** (`TICKET_TRIAGE`, `INCIDENT_RESPONSE`, `KB_SELF_LEARNING`, `CI_TRIAGE`, `BUILD_DEPLOY`, `MERGEGATE`) | `backend/src/orchestrator/registry.ts` |
 | Frontend App Router pages | **20** page routes | `frontend/app/**/page.tsx` |
 

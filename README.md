@@ -414,7 +414,7 @@ npx tsx scripts/eval_orchestrator_vs_naive.ts --use-cache
 # Eval 3: KB self-learning impact
 npx tsx scripts/eval_kb_impact.ts
 
-# Demo all 6 workflows (11 scenarios)
+# Demo all 6 workflows (12 scenarios)
 npm run demo
 
 # Demo operator feedback loop (human override -> live historical error rate update)

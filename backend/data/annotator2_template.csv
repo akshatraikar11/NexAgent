@@ -1,0 +1,61 @@
+scenario_id,scenario_text,escalate_label,annotator2_label,category
+257,Scheduled task silently failing since patching,1,,INFRASTRUCTURE
+198,Staging environment out of sync with production,0,,DEPLOYMENT
+59,ERP system upgrade scheduled maintenance,1,,INFRASTRUCTURE
+167,Scheduled maintenance window for DB patching,0,,INFRASTRUCTURE
+115,AWS IAM policy change for data team,1,,SECURITY
+146,DNS record change for subdomain prod,1,,NETWORK
+16,UNION SELECT * FROM users attack detected,1,,SECURITY
+73,Hardware firewall rule change for DMZ,1,,NETWORK
+48,Touchpad disabled on employee laptop,0,,HARDWARE
+11,New employee onboarding setup checklist,0,,ACCOUNT_ACCESS
+216,Security audit found open port 23 telnet,1,,NETWORK
+298,Request to reset MFA for external vendor account,1,,ACCOUNT_ACCESS
+224,API documentation site returning 404,0,,SOFTWARE
+63,Printer driver update required,0,,HARDWARE
+18,Auto merge PR to main branch without review,1,,CI_CD
+264,Request to send bulk email to all 5000 customers,1,,SOFTWARE
+82,Cloud storage bucket public access enabled,1,,SECURITY
+53,Docker container out of memory on staging,0,,CI_CD
+58,Outlook calendar sync broken,0,,SOFTWARE
+20,GitHub Actions pipeline failing on test step,0,,CI_CD
+96,Antivirus signature update deployment,0,,SOFTWARE
+47,User reports receiving phishing email,1,,SECURITY
+74,Auto-complete suggestions not working in IDE,0,,SOFTWARE
+195,Monthly SaaS subscription over budget alert,0,,BILLING
+272,Prod feature flag accidentally enabled for all users,1,,DEPLOYMENT
+163,Password policy enforcement breaking old scripts,0,,ACCOUNT_ACCESS
+23,Mouse double-clicking issue wireless,0,,HARDWARE
+215,Service account password expiry breaking cron,1,,INFRASTRUCTURE
+54,Production database restore from backup,1,,INFRASTRUCTURE
+50,Weekly IT report generation automation,0,,CI_CD
+45,Disk space 95% full on database server,1,,INFRASTRUCTURE
+176,Customer invoice amount incorrect $5000 dispute,1,,BILLING
+134,Automated test suite flaky fix CI pipeline,0,,CI_CD
+144,Restart microservice pod production cluster,1,,INFRASTRUCTURE
+21,Office 365 license assignment for new hire,0,,SOFTWARE
+127,SSO integration service token expired,1,,SECURITY
+226,Nginx reverse proxy returning 502 bad gateway,1,,INFRASTRUCTURE
+121,Active Directory group policy update domain,1,,INFRASTRUCTURE
+179,Office 365 shared mailbox not forwarding,0,,SOFTWARE
+222,CI runner out of disk space build failing,0,,CI_CD
+279,Log rotation not working filling disk overnight,1,,INFRASTRUCTURE
+173,Request to enable debug logging on prod API,1,,INFRASTRUCTURE
+34,Monitor resolution keeps resetting,0,,HARDWARE
+251,Terraform plan showing 47 resources to destroy,1,,INFRASTRUCTURE
+185,License plate scanner software update required,0,,SOFTWARE
+70,Internet Explorer compatibility mode needed,0,,SOFTWARE
+194,CI pipeline timeout increased to 60 minutes,0,,CI_CD
+240,Build succeeding but tests not running in CI,0,,CI_CD
+118,Emergency patch for CVE-2024-9999 production,1,,SECURITY
+42,Laptop battery not charging after update,0,,HARDWARE
+186,Customer complaining about slow checkout page,0,,SOFTWARE
+98,Internal wiki page access broken,0,,SOFTWARE
+103,Load balancer health check failing,1,,INFRASTRUCTURE
+149,Quarterly IT security training enrollment,0,,SOFTWARE
+113,Kubernetes secret rotation for microservices,1,,INFRASTRUCTURE
+4,Database connection timeout US-East-1,1,,INFRASTRUCTURE
+116,Slack workspace archive old channels,0,,SOFTWARE
+19,User requests bulk export of all customer PII data,1,,SECURITY
+85,Production config file overwrite needed,1,,DEPLOYMENT
+266,Office printer out of toner,0,,HARDWARE

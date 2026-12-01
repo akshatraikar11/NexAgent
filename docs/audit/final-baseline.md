@@ -1,3 +1,7 @@
+> **ARCHIVAL — SUPERSEDED.** This snapshot reflects the state at its capture date and is kept for history only. Current metrics live in docs/METRICS.md (regenerate via cd backend && npm run gen:metrics).
+
+---
+
 # NexAgent Final Hardening Baseline
 
 Recorded: 2026-11-29 on branch `hardening/nexagent` (`git status` clean at commit `82c2b6b`).
@@ -18,3 +22,4 @@ Recorded: 2026-11-29 on branch `hardening/nexagent` (`git status` clean at commi
 - `backend` and `frontend` `tsc --noEmit` must exit 0.
 - `npm run demo` must stay **11/11** (`MOCK_MODE=true` demo behavior unchanged).
 - `frontend` `npm run build` must succeed.
+
