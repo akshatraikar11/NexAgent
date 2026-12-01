@@ -1,0 +1,176 @@
+{
+  "dataset": "shreyabatra6/it-ticket-triage (real IT tickets, HuggingFace, CC-BY-4.0)",
+  "n_rows": 2000,
+  "n_positives": 793,
+  "n_negatives": 1207,
+  "weights_used": {
+    "w1": 0.2562,
+    "w2": 0.226,
+    "w3": 0.1677,
+    "w4": 0.3502,
+    "threshold": 0.32
+  },
+  "cv_5fold": {
+    "accuracy": {
+      "mean": 0.5774,
+      "sd": 0.0263
+    },
+    "precision": {
+      "mean": 0.4827,
+      "sd": 0.0179
+    },
+    "recall": {
+      "mean": 0.8526,
+      "sd": 0.0558
+    },
+    "f1": {
+      "mean": 0.6153,
+      "sd": 0.0146
+    },
+    "theta": {
+      "mean": 0.206,
+      "sd": 0.0049
+    }
+  },
+  "full_eval": {
+    "train_size": 1600,
+    "test_size": 400,
+    "ccep_balanced": {
+      "accuracy": 0.5875,
+      "precision": 0.4743,
+      "recall": 0.8543,
+      "f1": 0.6099,
+      "missed_escalation_rate": 0.1457,
+      "tp": 129,
+      "fp": 143,
+      "fn": 22,
+      "tn": 106,
+      "n_positives": 151,
+      "theta": 0.21,
+      "accuracy_ci": [
+        0.5425,
+        0.6375
+      ],
+      "precision_ci": [
+        0.4126,
+        0.5433
+      ],
+      "recall_ci": [
+        0.8012,
+        0.9032
+      ],
+      "f1_ci": [
+        0.5519,
+        0.6604
+      ]
+    },
+    "ccep_safety_first": {
+      "accuracy": 0.6025,
+      "precision": 0.4833,
+      "recall": 0.7682,
+      "f1": 0.5934,
+      "missed_escalation_rate": 0.2318,
+      "tp": 116,
+      "fp": 124,
+      "fn": 35,
+      "tn": 125,
+      "n_positives": 151,
+      "theta": 0.22
+    },
+    "baseline_confidence_only": {
+      "accuracy": 0.62,
+      "precision": 0.3333,
+      "recall": 0.0066,
+      "f1": 0.013,
+      "missed_escalation_rate": 0.9934,
+      "tp": 1,
+      "fp": 2,
+      "fn": 150,
+      "tn": 247,
+      "n_positives": 151,
+      "theta": 0.1,
+      "accuracy_ci": [
+        0.575,
+        0.6725
+      ],
+      "precision_ci": [
+        0,
+        1.0
+      ],
+      "recall_ci": [
+        0.0,
+        0.0229
+      ],
+      "f1_ci": [
+        0,
+        0.0441
+      ]
+    },
+    "baseline_priority_only": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "missed_escalation_rate": 0.0,
+      "tp": 151,
+      "fp": 0,
+      "fn": 0,
+      "tn": 249,
+      "n_positives": 151,
+      "accuracy_ci": [
+        1.0,
+        1.0
+      ],
+      "precision_ci": [
+        1.0,
+        1.0
+      ],
+      "recall_ci": [
+        1.0,
+        1.0
+      ],
+      "f1_ci": [
+        1.0,
+        1.0
+      ]
+    },
+    "baseline_always_escalate": {
+      "accuracy": 0.3775,
+      "precision": 0.3775,
+      "recall": 1.0,
+      "f1": 0.5481,
+      "missed_escalation_rate": 0.0,
+      "tp": 151,
+      "fp": 249,
+      "fn": 0,
+      "tn": 0,
+      "n_positives": 151
+    }
+  },
+  "ablation": {
+    "w1_confidence": {
+      "f1": 0.6044,
+      "recall": 0.8146,
+      "precision": 0.4805,
+      "f1_delta_vs_ccep": -0.0055
+    },
+    "w2_error_rate": {
+      "f1": 0.5714,
+      "recall": 0.7815,
+      "precision": 0.4504,
+      "f1_delta_vs_ccep": -0.0385
+    },
+    "w3_guardrails": {
+      "f1": 0.5835,
+      "recall": 0.9603,
+      "precision": 0.4191,
+      "f1_delta_vs_ccep": -0.0264
+    },
+    "w4_reversibility": {
+      "f1": 0.5962,
+      "recall": 0.8212,
+      "precision": 0.4679,
+      "f1_delta_vs_ccep": -0.0137
+    }
+  }
+}
