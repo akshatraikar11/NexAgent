@@ -22,6 +22,7 @@ import { webhookRouter } from './routes/webhook.routes.js';
 import { agentRouter } from './routes/agent.routes.js';
 import { orgRouter } from './routes/org.routes.js';
 import { initLangfuseTracing } from './observability/langfuse.js';
+import { metrics, collectRuntimeMetrics } from './observability/metrics.js';
 import { config } from './config/index.js';
 import { isDatabaseConnected } from './db/client.js';
 import { chromaKBClient } from './chromadb/client.js';
@@ -100,8 +101,51 @@ export function createApp(): Express {
     });
   });
 
-  app.get('/health/detail', authenticateJWT, async (_req: AuthenticatedRequest, res: Response) => {
-    const [dbOk, kb] = await Promise.all([
+  /**
+   * GET /metrics — Prometheus text exposition.
+   * Network-restricted: requires either a valid JWT or METRICS_BEARER_TOKEN when set.
+   */
+  app.get('/metrics', async (req, res) => {
+    const required = process.env.METRICS_BEARER_TOKEN;
+    if (required) {
+      const provided = req.headers.authorization?.startsWith('Bearer ')
+        ? req.headers.authorization.slice(7)
+        : undefined;
+      if (provided !== required) {
+        res.status(401).end();
+        return;
+      }
+    } else {
+      // No token configured: fall back to JWT auth (network-restriction guidance in docs)
+      const authHeader = req.headers.authorization;
+      if (!authHeader?.startsWith('Bearer ')) {
+        res.status(401).end();
+        return;
+      }
+      try {
+        const jwt = (await import('jsonwebtoken')).default;
+        jwt.verify(authHeader.slice(7), config.jwtSecret);
+      } catch {
+        res.status(401).end();
+        return;
+      }
+    }
+
+    await collectRuntimeMetrics(() => pipelineQueue.getQueueStatus(), isDatabaseConnected);
+    res.type('text/plain; version=0.0.4').send(metrics.render());
+  });
+
+  // Kubernetes-style probes
+  app.get('/health/live', (_req, res) => {
+    res.status(200).json({ status: 'alive', uptime: process.uptime() });
+  });
+  app.get('/health/ready', async (_req, res) => {
+    const [db, kb] = await Promise.all([isDatabaseConnected(), chromaKBClient.getBackendStatus()]);
+    const ready = db; // DB is required; KB fallback is acceptable
+    res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'not-ready', db, kb });
+  });
+
+  app.get('/health/detail', authenticateJWT, async (_req: AuthenticatedRequest, res: Response) => {    const [dbOk, kb] = await Promise.all([
       isDatabaseConnected(),
       chromaKBClient.getBackendStatus(),
     ]);
