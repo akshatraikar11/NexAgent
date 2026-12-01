@@ -21,6 +21,9 @@ import { exec } from 'child_process';
 import { promisify } from 'util';
 import os from 'os';
 import { logger } from '../utils/logger.js';
+import { prisma, isDatabaseConnected } from '../db/client.js';
+import { agentTaskEvents } from './agent-events.js';
+import { config } from '../config/index.js';
 
 const execAsync = promisify(exec);
 
@@ -261,25 +264,170 @@ export class MockExecutor implements RemediationExecutor {
   }
 }
 
+export interface AgentExecutorOptions {
+  timeoutMs?: number;
+  pollIntervalMs?: number;
+  ttlMs?: number;
+}
+
 /**
- * AgentExecutor — Enterprise Endpoint Agent / MDM Integration Stub.
+ * AgentExecutor — Outbound Endpoint Agent Remediation Executor.
  *
- * In an enterprise deployment, NexAgent does NOT run host remediation on its own backend server.
- * Instead, commands are routed to an endpoint agent installed on the user's workstation.
+ * Enqueues an allowlisted AgentTask in Postgres for an enrolled workstation
+ * (`agent/nexagent-agent.mjs`) to poll via `/agent/tasks` and report back via
+ * `/agent/tasks/:id/result` using a hashed device token.
  *
- * Architecture Contract:
- * 1. Protocol: HTTPS / gRPC with mutual TLS (mTLS) and short-lived device JWTs.
- * 2. Target Resolution: `target` maps to device enrollment ID via corporate MDM (Intune / Jamf / Workspace ONE).
- * 3. Payload: Action name from strict allowlist, signed nonce, parameter hash.
- * 4. Isolation: Endpoint agent runs under least-privilege service account in restricted sandbox.
- * 5. Verification: Post-remediation health telemetry and cryptographic attestation returned to orchestrator.
+ * Awaits result notification via in-process event + DB poll until TTL/timeout.
+ * Never claims execution succeeded if the agent fails, rejects, or times out.
  */
 export class AgentExecutor implements RemediationExecutor {
+  private readonly timeoutMs: number;
+  private readonly pollIntervalMs: number;
+  private readonly ttlMs: number;
+
+  constructor(options: AgentExecutorOptions = {}) {
+    this.timeoutMs = Math.max(50, options.timeoutMs ?? config.agentTaskTimeoutMs);
+    this.pollIntervalMs = Math.max(20, options.pollIntervalMs ?? 250);
+    this.ttlMs = Math.max(50, options.ttlMs ?? Math.max(this.timeoutMs + 5_000, 30_000));
+  }
+
   async run(action: string, target?: string): Promise<RemediationResult> {
-    throw new Error(
-      `[AgentExecutor] NotImplemented: Endpoint-agent / MDM execution is not implemented in this demo. ` +
-      `Target "${target || 'unknown'}" requires an active enterprise MDM or NexAgent workstation daemon connection.`
-    );
+    if (!ALLOWED_REMEDIATION_ACTIONS.includes(action as AllowedRemediationAction)) {
+      throw new Error(
+        `[AgentExecutor] Action "${action}" is not allowed. Permitted actions: ${ALLOWED_REMEDIATION_ACTIONS.join(', ')}`
+      );
+    }
+
+    const start = Date.now();
+    const deviceId = typeof target === 'string' ? target.trim() : '';
+
+    if (!deviceId) {
+      return {
+        executed: false,
+        platform: 'remote-agent',
+        actionsTaken: [],
+        serviceStatus: 'NO_AGENT',
+        dnsFlushed: false,
+        gatewayPing: false,
+        commandLogs: ['[AgentExecutor] No deviceId supplied; remote remediation cannot be dispatched'],
+        summary: 'Remote agent remediation skipped: no enrolled deviceId provided',
+        durationMs: Date.now() - start,
+        verificationPassed: false,
+        errors: ['No deviceId provided for AgentExecutor'],
+      };
+    }
+
+    if (!(await isDatabaseConnected())) {
+      return {
+        executed: false,
+        platform: 'remote-agent',
+        actionsTaken: [],
+        serviceStatus: 'DB_UNAVAILABLE',
+        dnsFlushed: false,
+        gatewayPing: false,
+        commandLogs: [`[AgentExecutor] Database offline; cannot enqueue task for device "${deviceId}"`],
+        summary: `Remote agent remediation unavailable for device "${deviceId}": database offline`,
+        durationMs: Date.now() - start,
+        verificationPassed: false,
+        errors: ['Database unavailable while enqueuing AgentTask'],
+      };
+    }
+
+    const device = await prisma.agentDevice.findUnique({ where: { id: deviceId } });
+    if (!device) {
+      return {
+        executed: false,
+        platform: 'remote-agent',
+        actionsTaken: [],
+        serviceStatus: 'DEVICE_NOT_FOUND',
+        dnsFlushed: false,
+        gatewayPing: false,
+        commandLogs: [`[AgentExecutor] Device "${deviceId}" is not enrolled`],
+        summary: `Remote agent device "${deviceId}" not found`,
+        durationMs: Date.now() - start,
+        verificationPassed: false,
+        errors: [`Enrolled AgentDevice "${deviceId}" not found`],
+      };
+    }
+
+    const expiresAt = new Date(Date.now() + this.ttlMs);
+    const task = await prisma.agentTask.create({
+      data: {
+        deviceId: device.id,
+        action,
+        status: 'PENDING',
+        expiresAt,
+      },
+    });
+
+    logger.info(`[AgentExecutor] Created AgentTask ${task.id} (${action}) for device ${device.id} (${device.name})`);
+
+    const waitUntil = Math.min(start + this.timeoutMs, expiresAt.getTime());
+    let latest = task;
+
+    while (latest.status === 'PENDING' || latest.status === 'RUNNING') {
+      const remainingMs = waitUntil - Date.now();
+      if (remainingMs <= 0) break;
+
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          agentTaskEvents.off(`task:${task.id}`, finish);
+          resolve();
+        };
+        agentTaskEvents.once(`task:${task.id}`, finish);
+        const timer = setTimeout(finish, Math.min(remainingMs, this.pollIntervalMs));
+        timer.unref?.();
+      });
+
+      const refreshed = await prisma.agentTask.findUnique({ where: { id: task.id } });
+      if (!refreshed) break;
+      latest = refreshed;
+    }
+
+    if ((latest.status === 'DONE' || latest.status === 'FAILED') && latest.result && typeof latest.result === 'object') {
+      const raw = latest.result as Record<string, unknown>;
+      const executed = Boolean(raw.executed);
+      const verificationPassed = executed && Boolean(raw.verificationPassed);
+      return {
+        executed,
+        platform: typeof raw.platform === 'string' ? raw.platform : device.platform,
+        actionsTaken: Array.isArray(raw.actionsTaken) ? raw.actionsTaken.map(String) : [],
+        serviceStatus: typeof raw.serviceStatus === 'string' ? raw.serviceStatus : latest.status,
+        dnsFlushed: Boolean(raw.dnsFlushed),
+        gatewayPing: Boolean(raw.gatewayPing),
+        commandLogs: Array.isArray(raw.commandLogs) ? raw.commandLogs.map(String) : [],
+        summary: typeof raw.summary === 'string' ? raw.summary : `Remote agent task ${task.id} ${latest.status}`,
+        durationMs: typeof raw.durationMs === 'number' ? raw.durationMs : Date.now() - start,
+        verificationPassed,
+        errors: Array.isArray(raw.errors) ? raw.errors.map(String) : [],
+      };
+    }
+
+    await prisma.agentTask.updateMany({
+      where: { id: task.id, status: { in: ['PENDING', 'RUNNING'] } },
+      data: { status: 'EXPIRED' },
+    });
+
+    return {
+      executed: false,
+      platform: device.platform,
+      actionsTaken: [],
+      serviceStatus: 'TIMED_OUT',
+      dnsFlushed: false,
+      gatewayPing: false,
+      commandLogs: [
+        `[AgentExecutor] Dispatched task ${task.id} (${action}) to device "${device.name}" (${device.id})`,
+        `[AgentExecutor] Task timed out / EXPIRED after ${Date.now() - start}ms`,
+      ],
+      summary: `Remote agent task ${task.id} timed out / EXPIRED before completion`,
+      durationMs: Date.now() - start,
+      verificationPassed: false,
+      errors: [`AgentTask ${task.id} expired before completion`],
+    };
   }
 }
 

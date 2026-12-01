@@ -10,7 +10,7 @@ import { screenTicketInput } from '../guardrails/pre-llm-screen.js';
 import { getActionReversibilityWeight } from '../ccep/signals.js';
 import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
-import { isNetworkOrVpnTicket, getRemediationExecutor, RemediationResult } from '../agency/host-remediation.js';
+import { isNetworkOrVpnTicket, getRemediationExecutor, AgentExecutor, RemediationResult } from '../agency/host-remediation.js';
 import { sseManager } from '../sse/manager.js';
 import { makeGuardrailStep } from './shared/guardrail-step.js';
 import { makeCcepEvaluateStep } from './shared/ccep-step.js';
@@ -181,7 +181,14 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
           try {
             logger.info(`[TICKET_TRIAGE] Executing host remediation for ticket: ${ctx.ticketTitle}`);
             const executor = getRemediationExecutor();
-            liveHostTelemetry = await executor.run('NETWORK_DIAGNOSTIC_AND_REMEDIATION', ctx.ticketTitle || ctx.externalTicketId);
+            const deviceId = typeof ctx.metadata?.['deviceId'] === 'string'
+              ? ctx.metadata['deviceId'].trim()
+              : undefined;
+            const target = executor instanceof AgentExecutor
+              ? deviceId
+              : (ctx.ticketTitle || ctx.externalTicketId);
+
+            liveHostTelemetry = await executor.run('NETWORK_DIAGNOSTIC_AND_REMEDIATION', target);
             ctx.metadata['liveHostTelemetry'] = liveHostTelemetry;
 
             // Broadcast real-time execution log over SSE
@@ -195,6 +202,39 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
                   data: { log: cmdLog },
                 });
               }
+            }
+
+            // If remediation did not execute (e.g., AgentExecutor missing deviceId,
+            // unknown device, expired/timed-out agent task, or rejected action),
+            // escalate to human review rather than claiming auto-resolution.
+            if (!liveHostTelemetry.executed) {
+              logger.warn(
+                `[TICKET_TRIAGE] Host remediation did not execute (${liveHostTelemetry.serviceStatus}) for ticket: ${ctx.ticketTitle}. Escalating.`
+              );
+              ctx.decision = 'ESCALATE';
+              ctx.metadata['remediationNotExecuted'] = true;
+              ctx.metadata['remediationErrors'] = liveHostTelemetry.errors;
+
+              const slackResult = await slackConnector.postAlert(
+                '#it-escalations',
+                'HIGH',
+                `⚠️ Ticket ${ctx.externalTicketId} — CCEP scored AUTO_RESOLVE but host remediation did not execute (${liveHostTelemetry.serviceStatus}). Escalating to human. Details: ${liveHostTelemetry.errors.join('; ') || liveHostTelemetry.summary}`
+              );
+              const commentResult = await jiraConnector.createComment(
+                ctx.externalTicketId || 'JIRA-101',
+                `[NexAgent] Host remediation did not execute (${liveHostTelemetry.serviceStatus}). Escalating to human review. ${liveHostTelemetry.summary}`
+              );
+              ctx.stepResults['execute_or_escalate'] = {
+                action: 'HUMAN_ESCALATION_HELD',
+                reason: liveHostTelemetry.serviceStatus,
+                commentResult,
+                slackResult,
+                liveHostTelemetry,
+                log: `🚨 Ticket ${ctx.externalTicketId} escalated (${liveHostTelemetry.serviceStatus})`,
+              };
+
+              await recordDecision(ctx, { logTag: 'TICKET_TRIAGE' });
+              return ctx;
             }
 
             // VERIFICATION GATE: if remediation ran but verification failed,
@@ -226,7 +266,30 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
               return ctx;
             }
           } catch (remErr) {
-            logger.warn({ remErr }, '[TICKET_TRIAGE] Host remediation encountered error, proceeding with standard resolution');
+            const errMsg = remErr instanceof Error ? remErr.message : String(remErr);
+            logger.warn({ remErr }, '[TICKET_TRIAGE] Host remediation encountered error; escalating to human review');
+            ctx.decision = 'ESCALATE';
+            ctx.metadata['remediationError'] = errMsg;
+
+            const slackResult = await slackConnector.postAlert(
+              '#it-escalations',
+              'HIGH',
+              `⚠️ Ticket ${ctx.externalTicketId} — Host remediation error (${errMsg}). Escalating to human review.`
+            );
+            const commentResult = await jiraConnector.createComment(
+              ctx.externalTicketId || 'JIRA-101',
+              `[NexAgent] Host remediation failed unexpectedly (${errMsg}). Escalating to human review.`
+            );
+            ctx.stepResults['execute_or_escalate'] = {
+              action: 'HUMAN_ESCALATION_HELD',
+              reason: 'REMEDIATION_ERROR',
+              commentResult,
+              slackResult,
+              log: `🚨 Ticket ${ctx.externalTicketId} escalated after host remediation error`,
+            };
+
+            await recordDecision(ctx, { logTag: 'TICKET_TRIAGE' });
+            return ctx;
           }
         }
 

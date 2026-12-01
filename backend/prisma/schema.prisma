@@ -366,3 +366,51 @@ model ProcessedWebhookDelivery {
   @@map("processed_webhook_deliveries")
 }
 
+// ── Outbound-only Remote Workstation Remediation Agent (Phase 9) ───────────────
+enum AgentTaskStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+  EXPIRED
+}
+
+model AgentDevice {
+  id         String      @id @default(uuid())
+  name       String
+  tokenHash  String      @unique
+  platform   String
+  lastSeenAt DateTime?
+  enrolledAt DateTime    @default(now())
+  tasks      AgentTask[]
+
+  @@map("agent_devices")
+}
+
+model AgentTask {
+  id        String          @id @default(uuid())
+  deviceId  String
+  action    String
+  status    AgentTaskStatus @default(PENDING)
+  result    Json?
+  createdAt DateTime        @default(now())
+  expiresAt DateTime
+
+  device    AgentDevice     @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, status])
+  @@index([expiresAt])
+  @@map("agent_tasks")
+}
+
+model AgentEnrollment {
+  id        String    @id @default(uuid())
+  codeHash  String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@map("agent_enrollments")
+}
+
+

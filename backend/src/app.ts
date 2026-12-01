@@ -19,6 +19,7 @@ import { correlationRouter } from './routes/correlation.routes.js';
 import { notificationsRouter } from './routes/notifications.routes.js';
 import { analyticsRouter } from './routes/analytics.routes.js';
 import { webhookRouter } from './routes/webhook.routes.js';
+import { agentRouter } from './routes/agent.routes.js';
 import { initLangfuseTracing } from './observability/langfuse.js';
 import { config } from './config/index.js';
 import { isDatabaseConnected } from './db/client.js';
@@ -139,6 +140,7 @@ export function createApp(): Express {
   app.use('/notifications', notificationsRouter);
   app.use('/analytics', analyticsRouter);
   app.use('/webhooks', webhookLimiter, webhookRouter);
+  app.use('/agent', agentRouter);
 
   app.use(globalErrorHandler);
   return app;

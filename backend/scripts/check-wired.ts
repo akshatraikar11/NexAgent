@@ -120,6 +120,18 @@ const CORE_MODULE_CHECKS: ModuleCheck[] = [
     searchRoots: ['backend/src'],
   },
   {
+    name: 'Remote Agent Events',
+    targetPath: 'backend/src/agency/agent-events.ts',
+    importTokens: ['agent-events'],
+    searchRoots: ['backend/src'],
+  },
+  {
+    name: 'Remote Agent Router',
+    targetPath: 'backend/src/routes/agent.routes.ts',
+    importTokens: ['agent.routes'],
+    searchRoots: ['backend/src'],
+  },
+  {
     name: 'SandboxPreview (Approvals iframe protocol)',
     targetPath: 'frontend/components/ui/SandboxPreview.tsx',
     importTokens: ['SandboxPreview'],

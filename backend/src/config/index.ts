@@ -92,6 +92,8 @@ export const config = {
   slackFallbackChannel: process.env.SLACK_FALLBACK_CHANNEL || '',
   sentryAuthToken: process.env.SENTRY_AUTH_TOKEN || '',
   sentryBaseUrl: process.env.SENTRY_BASE_URL || 'https://sentry.io',
+  remediationExecutor: (process.env.REMEDIATION_EXECUTOR || '').trim().toLowerCase(),
+  agentTaskTimeoutMs: Math.max(500, parseInt(process.env.AGENT_TASK_TIMEOUT_MS || '15000', 10) || 15000),
   langfuse: {
     publicKey: process.env.LANGFUSE_PUBLIC_KEY || '',
     secretKey: process.env.LANGFUSE_SECRET_KEY || '',

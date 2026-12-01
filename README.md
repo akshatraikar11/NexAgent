@@ -299,6 +299,29 @@ deterministic and fast.
 
 ---
 
+## Running the Endpoint Agent
+
+For real workstation remediation instead of running commands on the backend server (`LocalServerExecutor`), use the outbound-only endpoint agent ([agent/nexagent-agent.mjs](agent/nexagent-agent.mjs)) wired through [backend/src/routes/agent.routes.ts](backend/src/routes/agent.routes.ts) and [backend/src/agency/host-remediation.ts](backend/src/agency/host-remediation.ts) (`AgentExecutor`):
+
+1. Configure `REMEDIATION_EXECUTOR=agent` and `AGENT_TASK_TIMEOUT_MS=15000` in `backend/.env`.
+2. Generate a single-use enrollment code as an `ADMIN` user:
+   ```bash
+   curl -X POST http://localhost:3001/agent/enrollments \
+     -H "Authorization: Bearer <ADMIN_JWT>" \
+     -H "Content-Type: application/json" \
+     -d '{"ttlSeconds":600}'
+   ```
+3. Enroll and run the zero-dependency agent on the target workstation (Windows PowerShell or Linux):
+   ```bash
+   # Enroll once and save token locally, then start polling
+   node agent/nexagent-agent.mjs --server http://localhost:3001 --code <ONE_TIME_CODE> --name my-workstation
+   # Or run a single poll cycle after enrolling:
+   node agent/nexagent-agent.mjs --once
+   ```
+4. Pass `"metadata": { "deviceId": "<enrolled_device_id>" }` when triggering `TICKET_TRIAGE`. If `deviceId` is missing, unknown, or expires before responding (`EXPIRED`), NexAgent escalates cleanly instead of claiming auto-resolution.
+
+---
+
 ## Configuration
 
 Environment variables (see [backend/.env.example](backend/.env.example) and [.env.docker.example](.env.docker.example)). Notice that safety-critical defaults differ depending on whether `MOCK_MODE=true` (local/demo mode) or `MOCK_MODE=false` / unset (live mode):
@@ -361,8 +384,8 @@ Override actions require `ADMIN` role (enforced on backend with `requireRole('AD
 **9. CI Triage / Build-Deploy flakiness signals need history.**
 `computeFlakinessScore()` / `computeTransienceScore()` need at least 5 recorded runs. Before that they fall back to a documented cold-start prior.
 
-**10. Host remediation runs on the backend server (agent executor is a stub only):**
-Host diagnostic and remediation runs via the `RemediationExecutor` interface (`LocalServerExecutor`, `MockExecutor`, and `AgentExecutor`). In mock/test mode, `MockExecutor` provides deterministic execution. `LocalServerExecutor` executes static, allowlisted diagnostic commands (`FLUSH_DNS`, `CHECK_VPN_SERVICE`, `CHECK_NETWORK_ADAPTER`, `TEST_GATEWAY_CONNECTIVITY`) directly on the backend host (Windows PowerShell only; returns `NOT_SUPPORTED` on Linux/macOS). `AgentExecutor` is currently an architectural stub specifying the mTLS MDM/workstation-agent contract — no live endpoint daemon is implemented. If remediation verification fails or errors out, the pipeline records `AUTO_RESOLVE_FAILED_VERIFICATION` and escalates to a human.
+**10. Host & endpoint remediation (`REMEDIATION_EXECUTOR=mock | local | agent`):**
+Host diagnostic and remediation runs via the `RemediationExecutor` interface (`MockExecutor`, `LocalServerExecutor`, and `AgentExecutor`). `MockExecutor` provides deterministic fixtures in mock mode. `LocalServerExecutor` executes static, allowlisted Windows PowerShell commands directly on the backend host (`NOT_SUPPORTED` on Linux/macOS). `AgentExecutor` creates TTL-bounded `AgentTask` jobs for enrolled outbound-polling workstation agents (`agent/nexagent-agent.mjs` via `backend/src/routes/agent.routes.ts`) executing static Windows/Linux allowlisted `execFile` actions. If remediation does not execute (missing/unknown `deviceId`, timeout/`EXPIRED`, or error), the pipeline escalates to human review (`ESCALATE`); if remediation runs and verification fails, it records `AUTO_RESOLVE_FAILED_VERIFICATION` and escalates.
 
 **11. Single-tenant architecture.**
 NexAgent has no tenant/organization isolation in the database schema or auth tokens (`ADMIN` and `OPERATOR` users share one global workspace, ticket table, KB collection, and settings singleton).

@@ -186,10 +186,13 @@ describe('RemediationExecutor Implementations & Security Allowlist', () => {
     await expect(executor.run('MALICIOUS_SHELL_COMMAND')).rejects.toThrow('is not allowed');
   });
 
-  it('AgentExecutor throws NotImplemented with descriptive MDM/workstation contract', async () => {
-    const executor = new AgentExecutor();
-    await expect(executor.run('NETWORK_DIAGNOSTIC_AND_REMEDIATION', 'dev-laptop-42')).rejects.toThrow(
-      'NotImplemented: Endpoint-agent / MDM execution is not implemented in this demo'
-    );
+  it('AgentExecutor enforces action allowlist and escalates cleanly when deviceId is omitted', async () => {
+    const executor = new AgentExecutor({ timeoutMs: 200 });
+    await expect(executor.run('MALICIOUS_COMMAND', 'dev-laptop-42')).rejects.toThrow('is not allowed');
+
+    const noDevice = await executor.run('NETWORK_DIAGNOSTIC_AND_REMEDIATION');
+    expect(noDevice.executed).toBe(false);
+    expect(noDevice.verificationPassed).toBe(false);
+    expect(noDevice.serviceStatus).toBe('NO_AGENT');
   });
 });
