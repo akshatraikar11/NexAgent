@@ -1,0 +1,572 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "NexAgent API",
+    "version": "1.1.0",
+    "description": "CCEP-driven IT/DevOps automation platform. Org-scoped multi-tenant endpoints."
+  },
+  "servers": [
+    {
+      "url": "/api",
+      "description": "Default"
+    },
+    {
+      "url": "http://localhost:3001",
+      "description": "Local dev"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "RegisterInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 6
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2
+          }
+        },
+        "required": [
+          "email",
+          "password",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "LoginInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "additionalProperties": false
+      },
+      "RunPipelineInput": {
+        "type": "object",
+        "properties": {
+          "pipelineType": {
+            "type": "string",
+            "enum": [
+              "TICKET_TRIAGE",
+              "INCIDENT_RESPONSE",
+              "KB_SELF_LEARNING",
+              "CI_TRIAGE",
+              "BUILD_DEPLOY",
+              "MERGEGATE"
+            ]
+          },
+          "ticketId": {
+            "type": "string"
+          },
+          "externalTicketId": {
+            "type": "string"
+          },
+          "alertId": {
+            "type": "string"
+          },
+          "ticketTitle": {
+            "type": "string"
+          },
+          "ticketDescription": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string"
+          },
+          "actionType": {
+            "type": "string"
+          },
+          "threshold": {
+            "type": "number"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "pipelineType"
+        ],
+        "additionalProperties": false
+      },
+      "CreateTicketInput": {
+        "type": "object",
+        "properties": {
+          "externalId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 3
+          },
+          "description": {
+            "type": "string",
+            "minLength": 5
+          },
+          "categoryId": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ],
+            "default": "MEDIUM"
+          },
+          "source": {
+            "type": "string",
+            "default": "JIRA"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "externalId",
+          "title",
+          "description",
+          "categoryId"
+        ],
+        "additionalProperties": false
+      },
+      "OverrideDecisionInput": {
+        "type": "object",
+        "properties": {
+          "overriddenDecision": {
+            "type": "string",
+            "enum": [
+              "AUTO_RESOLVE",
+              "ESCALATE"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 5
+          }
+        },
+        "required": [
+          "overriddenDecision",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateSettingsInput": {
+        "type": "object",
+        "properties": {
+          "ccepThreshold": {
+            "type": "number",
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "maximum": 1
+          },
+          "weights": {
+            "type": "object",
+            "properties": {
+              "w1": {
+                "type": "number",
+                "exclusiveMinimum": true,
+                "minimum": 0,
+                "maximum": 1
+              },
+              "w2": {
+                "type": "number",
+                "exclusiveMinimum": true,
+                "minimum": 0,
+                "maximum": 1
+              },
+              "w3": {
+                "type": "number",
+                "exclusiveMinimum": true,
+                "minimum": 0,
+                "maximum": 1
+              },
+              "w4": {
+                "type": "number",
+                "exclusiveMinimum": true,
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "w1",
+              "w2",
+              "w3",
+              "w4"
+            ],
+            "additionalProperties": false
+          },
+          "reversibilityMap": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "paths": {
+    "/auth/register": {
+      "post": {
+        "summary": "Register a new user",
+        "tags": [
+          "Auth"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "description": "Validation error"
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "summary": "Login and receive JWT (also set as httpOnly cookie)",
+        "tags": [
+          "Auth"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Invalid credentials"
+          }
+        }
+      }
+    },
+    "/orgs": {
+      "get": {
+        "summary": "List orgs the caller belongs to",
+        "tags": [
+          "Orgs"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create an org (caller becomes OWNER)",
+        "tags": [
+          "Orgs"
+        ],
+        "responses": {
+          "201": {
+            "description": "Created"
+          },
+          "409": {
+            "description": "Slug taken"
+          }
+        }
+      }
+    },
+    "/orgs/switch": {
+      "post": {
+        "summary": "Switch active org; returns new org-scoped JWT",
+        "tags": [
+          "Orgs"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Not a member"
+          }
+        }
+      }
+    },
+    "/pipelines/run": {
+      "post": {
+        "summary": "Start a pipeline run (async, returns runId for SSE)",
+        "tags": [
+          "Pipelines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunPipelineInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          }
+        }
+      }
+    },
+    "/pipelines/{runId}": {
+      "get": {
+        "summary": "Poll final result of a pipeline run",
+        "tags": [
+          "Pipelines"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/tickets": {
+      "get": {
+        "summary": "List tickets (org-scoped)",
+        "tags": [
+          "Tickets"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a ticket",
+        "tags": [
+          "Tickets"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTicketInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created"
+          }
+        }
+      }
+    },
+    "/decisions": {
+      "get": {
+        "summary": "List decisions (org-scoped, paginated)",
+        "tags": [
+          "Decisions"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/decisions/{id}/override": {
+      "post": {
+        "summary": "Override a decision (ADMIN only)",
+        "tags": [
+          "Decisions"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverrideDecisionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already overridden (idempotent)"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "404": {
+            "description": "Not found / wrong org"
+          }
+        }
+      }
+    },
+    "/settings": {
+      "get": {
+        "summary": "Get active CCEP policy",
+        "tags": [
+          "Settings"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "summary": "Update CCEP settings (ADMIN only)",
+        "tags": [
+          "Settings"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSettingsInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Public health/telemetry endpoint",
+        "tags": [
+          "Ops"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/health/live": {
+      "get": {
+        "summary": "Kubernetes liveness probe",
+        "tags": [
+          "Ops"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Alive"
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "summary": "Kubernetes readiness probe",
+        "tags": [
+          "Ops"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Ready"
+          },
+          "503": {
+            "description": "Not ready"
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "summary": "Prometheus metrics exposition",
+        "tags": [
+          "Ops"
+        ],
+        "responses": {
+          "200": {
+            "description": "text/plain metrics"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        }
+      }
+    }
+  }
+}

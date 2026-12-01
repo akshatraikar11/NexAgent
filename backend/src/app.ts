@@ -32,8 +32,7 @@ import { bootstrapQueueWorkers } from './orchestrator/queue/bootstrap.js';
 import fs from 'fs';
 import path from 'path';
 
-const APP_VERSION = (() => {
-  try {
+const APP_VERSION = (() => {  try {
     const pkgPath = path.resolve(__dirname, '../package.json');
     const raw = fs.readFileSync(pkgPath, 'utf-8');
     const parsed = JSON.parse(raw) as { version?: string };
@@ -187,6 +186,17 @@ export function createApp(): Express {
   app.use('/webhooks', webhookLimiter, webhookRouter);
   app.use('/agent', agentRouter);
   app.use('/orgs', orgRouter);
+
+  // OpenAPI spec — ADMIN-only in production, open in dev/mock mode
+  app.get('/docs', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
+    if (config.nodeEnv === 'production' && req.user?.role !== 'ADMIN') {
+      res.status(403).json({ error: 'FORBIDDEN', message: 'API docs require ADMIN role in production' });
+      return;
+    }
+    const specPath = path.resolve(__dirname, '../../docs/openapi.json');
+    if (!fs.existsSync(specPath)) { res.status(404).json({ error: 'NOT_FOUND', message: 'OpenAPI spec not generated yet. Run: cd backend && npx tsx scripts/gen-openapi.ts' }); return; }
+    res.type('application/json').send(fs.readFileSync(specPath, 'utf-8'));
+  });
 
   app.use(globalErrorHandler);
   return app;
