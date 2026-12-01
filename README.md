@@ -242,7 +242,7 @@ Weights fitted offline by logistic regression on 300 labeled scenarios (`backend
 
 | Package | Purpose |
 |---------|---------|
-| next 14 | React framework (18 routes) |
+| next 14 | React framework (20 App Router page routes; see [docs/METRICS.md](docs/METRICS.md)) |
 | tailwindcss | Styling |
 | recharts | Charts (bar, line, radar, radial) |
 | lucide-react | Icons |
@@ -269,11 +269,11 @@ Weights fitted offline by logistic regression on 300 labeled scenarios (`backend
 | Eval | What it measures | Result |
 |------|-----------------|--------|
 | 1 — 4-way baseline | CCEP vs baselines (held-out test split, N=45, θ=0.32) | Fitted F1=1.000 (P=1.000, R=1.000) beats Fixed Threshold (t=0.60) F1=0.414 (P=1.000, R=0.261). Missed-escalations: 0.0% (0/23). Note: F1=1.000 reflects small, linearly-separable synthetic data — not a production benchmark. |
-| 2 — Pipeline vs naive | Fair comparison on held-out, synthetic, single annotator split (`N=45`, `θ=0.32` from constants, `gemini-flash-lite-latest`) | CCEP Est 66.7% (30/45, P=100.0%, R=34.8%, missed-esc 65.2%) vs Naive 48.9% (22/45, P=0.0%, R=0.0%, missed-esc 100.0%; +17.8pp delta); Oracle ceiling: 100.0% (45/45) |
-| 3 — KB self-learning | Simulated auto-resolution lift | +15.0pp lift (55.0% → 70.0%); this is a parameterised simulation, not measured longitudinal data — labelled "illustrative" in results |
+| 2 — Pipeline vs naive | Fair comparison on held-out, synthetic, single annotator split (`N=45`, train-only priors `N=210`, `gemini-flash-lite-latest`) | Balanced `θ=0.32`: CCEP Est **86.7%** (39/45, P=90.5%, R=82.6%, missed-esc 17.4%) vs Naive 48.9% (22/45, P=0.0%, R=0.0%, missed-esc 100.0%; +37.8pp delta). Safety-first `θ=0.25`: R=**100.0%**, missed-esc **0.0%** (60.0% esc rate). Oracle: 100.0% (45/45) |
+| 3 — KB self-learning | Illustrative simulation at constant `threshold = 0.82` | +15.0pp lift (55.0% → 70.0%, 11/20 → 14/20); parameterised **illustrative simulation**, not measured longitudinal telemetry |
 | 4 — Cross-domain transfer | Ticket Triage weights → 30 unobserved Incident Response scenarios | F1=0.973, Precision=0.947, Recall=1.000 (F1 delta -0.027 vs primary domain, within ±0.10) |
 
-Run all evaluations: `cd backend && npm run eval:all`
+Run all evaluations: `cd backend && npm run eval:all` · Canonical auto-generated summary: [docs/METRICS.md](docs/METRICS.md) (`cd backend && npm run gen:metrics`)
 
 ---
 
@@ -419,9 +419,12 @@ npm run demo:feedback
 
 ```powershell
 cd backend && npm test
-# → 195/195 passing (34 test files, 100% green)
+# → 259/259 passing (44 test files, 100% green; see docs/METRICS.md)
 
-# Full pre-demo verification (typecheck + full test suite + 11-scenario demo)
+# Regenerate canonical docs/METRICS.md from live tests, splits, and eval results
+cd backend && npm run gen:metrics
+
+# Full pre-demo verification (typecheck + full test suite + 11-scenario demo + module wiring check)
 cd backend && npm run verify
 # Unit: CCEP scorer (incl. NaN guards), guardrails, orchestrator, SLA/correlation,
 #       agency severity, signals (smoothing & decay), host-remediation failure paths,

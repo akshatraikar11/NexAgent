@@ -296,9 +296,9 @@ def check_sample():
     print(f"   Categories: {len(cats)} -- {dict(sorted(cats.items()))}")
     print(f"   Annotator 2 labels filled: {filled}/{len(rows)}")
     if filled == len(rows):
-        print("   -> Ready to run --compute")
+        print("   -> Status: Ready to run --compute")
     else:
-        print(f"   -> {len(rows) - filled} labels still missing")
+        print(f"   -> Status: Second annotator pending ({len(rows) - filled} labels missing; do not fabricate labels)")
 
 
 def main():

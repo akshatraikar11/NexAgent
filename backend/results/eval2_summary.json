@@ -1,0 +1,76 @@
+{
+  "dataset": "data/scenarios.csv",
+  "sampleSize": 45,
+  "split": {
+    "train": 210,
+    "val": 45,
+    "test": 45,
+    "overlap": 0
+  },
+  "balancedTheta": 0.32,
+  "safetyFirstTheta": 0.25,
+  "naiveModel": "gemini-flash-lite-latest",
+  "runDate": "2026-11-29",
+  "conditionA": {
+    "balanced": {
+      "accuracy": "86.7",
+      "precision": "90.5",
+      "recall": "82.6",
+      "missedRate": "17.4",
+      "escalationRate": "46.7",
+      "correct": 39,
+      "total": 45
+    },
+    "safetyFirst": {
+      "accuracy": "91.1",
+      "precision": "85.2",
+      "recall": "100.0",
+      "missedRate": "0.0",
+      "escalationRate": "60.0",
+      "correct": 41,
+      "total": 45
+    }
+  },
+  "conditionB": {
+    "naive": {
+      "accuracy": "48.9",
+      "precision": "0.0",
+      "recall": "0.0",
+      "missedRate": "100.0",
+      "escalationRate": "0.0",
+      "correct": 22,
+      "total": 45
+    }
+  },
+  "conditionC": {
+    "balanced": {
+      "accuracy": "100.0",
+      "precision": "100.0",
+      "recall": "100.0",
+      "missedRate": "0.0",
+      "escalationRate": "51.1",
+      "correct": 45,
+      "total": 45
+    },
+    "safetyFirst": {
+      "accuracy": "97.8",
+      "precision": "95.8",
+      "recall": "100.0",
+      "missedRate": "0.0",
+      "escalationRate": "53.3",
+      "correct": 44,
+      "total": 45
+    }
+  },
+  "trainCategoryPriors": {
+    "ACCOUNT_ACCESS": 0.1868,
+    "BILLING": 0.3641,
+    "CI_CD": 0.2821,
+    "DEPLOYMENT": 0.4813,
+    "HARDWARE": 0.0817,
+    "INFRASTRUCTURE": 0.4647,
+    "NETWORK": 0.3412,
+    "SECURITY": 0.4985,
+    "SOFTWARE": 0.1231
+  }
+}

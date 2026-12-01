@@ -3,6 +3,8 @@
 **Auditor:** Kiro (executed all commands, grepped all files — no unverified claims)  
 **Scope:** `c:\Users\Akshat\OneDrive\Documents\NexAgent` — backend + frontend
 
+> **Historical Baseline Snapshot (Superseded):** Retained for historical traceability from 2026-09-02. All blockers identified below (`setImmediate` bypass, unwired `pagerduty.connector.ts`, missing Prisma indexes, 2 failing tests, operator override visibility) have been resolved in subsequent hardening phases — see [backend/DEVIATIONS.md](../backend/DEVIATIONS.md) and canonical live counts in [docs/METRICS.md](METRICS.md).
+
 ---
 
 ## 1. Full-Stack Completeness

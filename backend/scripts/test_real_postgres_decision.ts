@@ -12,6 +12,7 @@ import { prisma } from '../src/db/client.js';
 import { runPipeline } from '../src/orchestrator/runner.js';
 import { TICKET_TRIAGE_STEPS } from '../src/pipelines/ticket-triage.pipeline.js';
 import { PipelineContext } from '../src/orchestrator/types.js';
+import { DEFAULT_CCEP_THRESHOLD } from '../src/ccep/constants.js';
 
 async function main() {
   console.log('=== REAL POSTGRESQL DECISION PIPELINE TEST ===\n');
@@ -105,7 +106,7 @@ async function main() {
       ticketId: ticket.id,
       pipelineRunId: pipelineRun2.id,
       ccepScore: 0.182,
-      threshold: 0.34,
+      threshold: DEFAULT_CCEP_THRESHOLD,
       decision: 'AUTO_RESOLVE_FAILED_VERIFICATION',
       modelConfidence: 0.92,
       dualModelAgreed: true,

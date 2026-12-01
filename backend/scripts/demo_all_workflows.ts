@@ -137,7 +137,14 @@ function extractEvalMetrics() {
   const irFitted = eval1.match(/Fitted CCEP \(TT weights → IR\) \| ([\d.]+) \| ([\d.]+) \| ([\d.]+)/);
 
   let eval2 = { pipe: 'N/A', naive: 'N/A' };
-  if (existsSync(path.join(resultsDir, 'eval2_orchestrator_vs_naive.md'))) {
+  const eval2JsonPath = path.join(resultsDir, 'eval2_summary.json');
+  if (existsSync(eval2JsonPath)) {
+    const e2j = JSON.parse(readFileSync(eval2JsonPath, 'utf-8'));
+    eval2 = {
+      pipe: String(e2j.conditionA?.balanced?.accuracy ?? 'N/A'),
+      naive: String(e2j.conditionB?.naive?.accuracy ?? 'N/A'),
+    };
+  } else if (existsSync(path.join(resultsDir, 'eval2_orchestrator_vs_naive.md'))) {
     const e2 = readFileSync(path.join(resultsDir, 'eval2_orchestrator_vs_naive.md'), 'utf-8');
     eval2 = {
       pipe: e2.match(/A — CCEP Estimated[^|]*\| \*\*?([\d.]+)%?\*\*?/)?.[1] ?? 'N/A',
@@ -146,11 +153,19 @@ function extractEvalMetrics() {
   }
 
   let eval3 = { before: 'N/A', after: 'N/A', lift: 'N/A' };
-  if (existsSync(path.join(resultsDir, 'eval3_kb_impact.md'))) {
+  const eval3JsonPath = path.join(resultsDir, 'eval3_kb_impact.json');
+  if (existsSync(eval3JsonPath)) {
+    const e3j = JSON.parse(readFileSync(eval3JsonPath, 'utf-8'));
+    eval3 = {
+      before: Number(e3j.before?.ratePercent ?? 0).toFixed(1),
+      after: Number(e3j.after?.ratePercent ?? 0).toFixed(1),
+      lift: Number(e3j.liftPercentagePoints ?? 0).toFixed(1),
+    };
+  } else if (existsSync(path.join(resultsDir, 'eval3_kb_impact.md'))) {
     const e3 = readFileSync(path.join(resultsDir, 'eval3_kb_impact.md'), 'utf-8');
     eval3 = {
-      before: e3.match(/Before KB ingestion \| \d+\/\d+ \| ([\d.]+)%/)?.[1] ?? 'N/A',
-      after: e3.match(/After KB ingestion \| \d+\/\d+ \| ([\d.]+)%/)?.[1] ?? 'N/A',
+      before: e3.match(/Before KB ingestion \|(?:[^|]*\|)? \d+\/\d+ \| ([\d.]+)%/)?.[1] ?? 'N/A',
+      after: e3.match(/After KB ingestion[^|]*\|(?:[^|]*\|)? \d+\/\d+ \| ([\d.]+)%/)?.[1] ?? 'N/A',
       lift: e3.match(/Lift:\*\* \+([\d.]+)/)?.[1] ?? 'N/A',
     };
   }
@@ -316,7 +331,7 @@ async function main() {
   }
   const eval2Delta = Number(m.eval2.pipe) - Number(m.eval2.naive);
   console.log(`| **Eval 2** | Full pipeline vs naive LLM | CCEP Est ${m.eval2.pipe}% vs Naive ${m.eval2.naive}% (${eval2Delta >= 0 ? '+' : ''}${eval2Delta.toFixed(1)}pp) |`);
-  console.log(`| **Eval 3** | KB self-learning impact | ${m.eval3.before}% → ${m.eval3.after}% (+${m.eval3.lift}pp lift) |`);
+  console.log(`| **Eval 3** | KB self-learning (illustrative simulation) | ${m.eval3.before}% → ${m.eval3.after}% (+${m.eval3.lift}pp lift @ t=0.82) |`);
   if (m.irFitted) {
     console.log(`| **Eval 4** | Cross-domain transfer (N=30 IR) | F1=${m.irFitted[3]} (TT weights applied without refit) |`);
   }
@@ -324,7 +339,7 @@ async function main() {
   console.log('\n### WHAT MAKES NEXAGENT UNIQUE\n');
   [
     ['Transparent CCEP', 'Every decision shows w1-w4 signal breakdown — ServiceNow/Freshservice are black-box'],
-    ['Learned policy', 'Logistic regression on 155 scenarios, not a fixed 0.7 threshold'],
+    ['Learned policy', 'Logistic regression on 300 scenarios (train=210, val=45, test=45), not a fixed 0.7 threshold'],
     ['Dual-LLM consensus', 'Gemini + Groq with embedding similarity — halves confidence on disagreement'],
     ['One gate, 6 workflows', 'Same CCEP formula for IT, SRE, QA, DevOps, Dev, KB'],
     ['Cross-domain eval', 'Weights fitted on tickets, tested on incidents without refitting'],

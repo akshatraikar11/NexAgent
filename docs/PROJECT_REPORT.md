@@ -1,5 +1,7 @@
-# NexAgent â€” Project Report
+# NexAgent — Project Report
 ## AI-Powered IT Operations Automation with Confidence-Calibrated Escalation Policy (CCEP)
+
+> **Canonical Metrics Source:** All counts, test results, and benchmark figures in this report track [docs/METRICS.md](METRICS.md) (auto-generated via `cd backend && npm run gen:metrics`).
 
 **Authors:** Final Year B.E. Information Technology  
 **Academic Year:** 2026â€“27 (Semester VII)  
@@ -183,8 +185,8 @@ Two LLMs are called in parallel: Google Gemini 1.5 Flash and Groq Llama-3.1-8b. 
 ### 4.5 Architecture
 
 ```
-Next.js Frontend (22 routes)
-        â†“ REST + SSE
+Next.js Frontend (20 App Router routes)
+        ↓ REST + SSE
 Express Backend (TypeScript)
         â†“
 Custom Orchestrator (retry, backoff, StepLog, SSE emit)
@@ -209,15 +211,15 @@ Custom Orchestrator (retry, backoff, StepLog, SSE emit)
 
 ### 5.1 Dataset Construction
 
-A dataset of 155 IT and engineering scenarios was constructed with ground-truth escalation labels. Each scenario has:
+A dataset of 300 IT and engineering scenarios (`backend/data/scenarios.csv`, across 9 categories) was constructed with ground-truth escalation labels. Each scenario has:
 - `scenario_text`: Natural language description of the work item
-- `model_confidence`: Expected LLM confidence for this scenario (0.0â€“1.0)
-- `historical_error_rate`: Category-level override rate (0.0â€“1.0)
+- `model_confidence`: Expected LLM confidence for this scenario (0.0–1.0)
+- `historical_error_rate`: Category-level override rate (0.0–1.0)
 - `guardrail_flag_count`: Number of detected PII/SQLi/injection patterns
-- `action_reversibility_weight`: Risk weight of the automated action (0.1â€“1.0)
+- `action_reversibility_weight`: Risk weight of the automated action (0.1–1.0)
 - `escalate_label`: Ground truth (1=ESCALATE, 0=AUTO_RESOLVE)
 
-Label distribution: 78 AUTO_RESOLVE (50.3%), 77 ESCALATE (49.7%) â€” balanced.
+Label distribution: 143 AUTO_RESOLVE (47.7%), 157 ESCALATE (52.3%) — balanced across `train=210 / val=45 / test=45`.
 
 #### 5.1.1 Inter-Annotator Agreement (IAA) Methodology
 
@@ -261,28 +263,28 @@ All baseline comparisons are reported strictly on the held-out test split ($N = 
 
 **Key finding:** Fitted CCEP with swept threshold $\theta=0.32$ improves F1 from 0.414 to 1.000 and recall from 0.261 to 1.000 while maintaining Precision=1.000 on the held-out test set. Missed escalations: 0.0% (escalation rate 51.1%). Note: F1=1.000 reflects a small synthetic dataset — see Known Limitations.
 
-### 6.2 Evaluation 2 â€” Fair Pipeline vs Naive Comparison
+### 6.2 Evaluation 2 — Fair Pipeline vs Naive Comparison (Held-Out N=45)
 
-Three conditions are evaluated (see corrected methodology in `results/eval2_orchestrator_vs_naive.md`):
+Three conditions are evaluated on the held-out test split (`test_split_ids.json`, N=45, see [docs/METRICS.md](METRICS.md) and `backend/results/eval2_orchestrator_vs_naive.md`):
 
-| Condition | Description | Accuracy |
-|-----------|-------------|----------|
-| A â€” CCEP Estimated | Real model_confidence + category defaults (FAIR, production-realistic) | 55.0% (11/20) |
-| B â€” Naive Single-Prompt | Single Gemini call, escalate if confidence < 0.70 | 55.0% (11/20) |
-| C â€” CCEP Oracle | Ground-truth all signals (upper bound policy value) | 85.0% (17/20) |
+| Condition | Description | Balanced (θ=0.32) Accuracy / Recall / Missed-Esc | Safety-First (θ=0.25) Recall / Missed-Esc |
+|-----------|-------------|------------------------------------------------|------------------------------------------|
+| **A — CCEP Estimated (FAIR)** | `model_confidence` + live `scanGuardrails()` + train-only category prior (N=210, 0 test leakage) + action-specific reversibility | **86.7% (39/45)** / 82.6% / 17.4% | **100.0%** / **0.0%** (60.0% esc rate) |
+| **B — Naive Single-Prompt** | Single live Gemini call (`gemini-flash-lite-latest`), escalate if confidence < 0.70 | 48.9% (22/45) / 0.0% / 100.0% | — |
+| **C — CCEP Oracle (Upper Bound)** | Ground-truth all signals (upper bound policy value) | 100.0% (45/45) / 100.0% / 0.0% | 100.0% / 0.0% (53.3% esc rate) |
 
-**Key finding:** In the fair comparison, CCEP Estimated and Naive tie at 55.0% (0.0pp delta). The +30.0pp gap between Condition A (55.0%) and Condition C (85.0%) highlights the essential discriminative value of collecting accurate historical error rates and guardrail flags through the full pipeline.
+**Key finding:** In the fair comparison at balanced `θ = 0.32`, CCEP Estimated outperforms Naive single-prompt by **+37.8 percentage points** (86.7% vs 48.9%) and cuts missed escalations from 100.0% to 17.4%. At the safety-first operating point `θ = 0.25`, Condition A achieves **100.0% escalation recall (0.0% missed escalations)** at a 60.0% escalation rate, showing the tunable automation-vs-safety frontier clearly.
 
-### 6.3 Evaluation 3 â€” KB Self-Learning Impact
+### 6.3 Evaluation 3 — KB Self-Learning Impact (Illustrative Simulation)
 
-Controlled simulation of 20 ticket scenarios comparing auto-resolution rate before and after KB ingestion:
+Controlled illustrative simulation across 20 ticket scenarios holding the confidence threshold strictly constant at **`threshold = 0.82`** before vs after verified KB ingestion (+0.15 simulated boost on verified KB matches):
 
-| Phase | Rate |
-|-------|------|
-| Before KB ingestion | 55.0% (11/20) |
-| After KB ingestion (+0.15 simulated boost on KB match) | 70.0% (14/20) |
+| Phase | Threshold | Rate |
+|-------|-----------|------|
+| Before KB ingestion | 0.82 | 55.0% (11/20) |
+| After KB ingestion (illustrative simulation) | 0.82 | 70.0% (14/20) |
 
-**Lift: +15.0 percentage points.** Note: this is a controlled simulation demonstrating the SECI feedback loop mechanism rather than longitudinal production telemetry.
+**Lift: +15.0 percentage points at constant threshold 0.82.** Note: this is a parameterised illustrative simulation demonstrating the SECI feedback mechanism rather than longitudinal production telemetry.
 
 ### 6.4 Evaluation 4 â€” Cross-Domain Transfer (Strongest Generalization Result)
 
@@ -307,7 +309,7 @@ Ticket Triage fitted weights ($w_1=0.2562, w_2=0.2260, w_3=0.1677, w_4=0.3502$) 
 | Vector Store | ChromaDB | Semantic similarity for KB search, local deployment |
 | LLM 1 | Google Gemini 1.5 Flash | Fast inference, free tier, strong reasoning |
 | LLM 2 | Groq Llama-3.1-8b | Ultra-fast for consensus check, different architecture |
-| Frontend | Next.js 14 + Tailwind | SSR, 22 routes, real-time UI |
+| Frontend | Next.js 14 + Tailwind | SSR, 20 App Router page routes ([METRICS.md](METRICS.md)), real-time UI |
 | Real-time | Server-Sent Events | Live pipeline step streaming without WebSocket overhead |
 | ML | Python + scikit-learn | Standard logistic regression, reproducible |
 | Observability | Langfuse + OpenTelemetry | Distributed tracing per step |
@@ -355,23 +357,19 @@ This prevents incorrect knowledge from polluting the knowledge base.
 
 ### 9.1 Dataset Size
 
-155 labeled scenarios is small for a production ML system. The bootstrap CI overlap in Evaluation 1 confirms the F1 improvement is directionally consistent but not statistically significant. This is the primary limitation.
+300 synthetic labeled scenarios (`train=210`, `val=45`, `test=45`) is small for a production ML system. The bootstrap CI overlap in Evaluation 1 and small N=45 held-out test split mean F1=1.000 under oracle signals reflects a linearly separable synthetic dataset — treat as proof-of-concept rather than a general production guarantee (see [docs/METRICS.md](METRICS.md)).
 
-**Mitigation:** The Precision=1.000 result is statistically robust regardless of dataset size â€” zero false positives across all evaluations is a meaningful safety guarantee.
+### 9.2 Operating-Point Safety vs Automation Tradeoff
 
-### 9.2 Recall (0.435)
-
-The fitted model currently misses approximately 56% of cases that should escalate. This is a consequence of the small dataset and the strict precision-first design.
-
-**Honest framing:** In production, recall improves organically over time as the historical_error_rate signal accumulates override data for each category. A billing category with 10 overrides will have a higher `historical_error_rate` than one with 0 overrides, naturally increasing recall for high-risk categories.
+Under estimated production-realistic signals (Condition A), balanced threshold $\theta = 0.32$ achieves 82.6% escalation recall (17.4% missed escalations at a 46.7% escalation rate), whereas lowering to the pre-registered safety-first operating point $\theta = 0.25$ raises recall to 100.0% (0.0% missed escalations) at the cost of a higher 60.0% escalation rate. In live operations, category overrides further adapt `historical_error_rate` over time so high-risk categories automatically trend toward conservative escalation.
 
 ### 9.3 Mock MCP Connectors
 
-Live MCP connectors (real Jira, Slack, GitHub, Sentry) require external server configuration. The system has been evaluated with mock fixtures. All mock data is typed and realistic â€” the integration code is correct; the connectors are not live-tested.
+Live MCP connectors (real Jira, Slack, GitHub, Sentry, PagerDuty) require external API credentials in `backend/.env`. All 5 connectors support real API/MCP paths when configured, and fall back to mock fixtures only when `MOCK_MODE=true`.
 
 ### 9.4 Dataset Annotation and Inter-Rater Reliability
 
-The core dataset scenarios were authored and labeled by a single domain expert. To address inter-rater validity, an inter-annotator agreement (IAA) protocol was established (`scripts/inter_annotator_agreement.py`). A 40-scenario category-stratified subsample (`data/iaa_sample.csv`) was created for independent dual-labeling to compute Cohen's kappa ($\kappa$), quantifying inter-rater reliability beyond raw percentage agreement.
+The core dataset scenarios were authored and labeled by a single domain expert. To address inter-rater validity, an inter-annotator agreement (IAA) protocol was established (`scripts/inter_annotator_agreement.py`). A 40-scenario category-stratified subsample (`data/iaa_sample.csv`) exists as a structured dual-annotation template (`annotator2_label` column), currently at **0/40 filled — second annotator pending** (we do not fabricate second-annotator labels).
 
 ---
 
@@ -391,11 +389,11 @@ The core dataset scenarios were authored and labeled by a single domain expert. 
 NexAgent demonstrates that:
 
 1. Tacit escalation expertise can be externalized into an explicit, auditable CCEP formula using logistic regression on organizational feedback data
-2. A four-signal multi-domain escalation gate achieves Precision=1.000 across all evaluations â€” a meaningful safety guarantee for production IT automation
-3. Fitted weights transfer cross-domain (F1=0.800 on incident response without retraining) â€” the formula captures generalizable escalation structure
-4. A quality-gated knowledge base self-learning loop directionally improves auto-resolution rates over time (+15pp simulated lift)
+2. A four-signal multi-domain escalation gate outperforms naive single-prompt LLM baselines by +37.8pp accuracy under fair estimated signals (86.7% vs 48.9% at θ=0.32) and achieves Precision=1.000 on linearly separable synthetic test splits
+3. Fitted weights transfer cross-domain (`F1=0.973` on 30 incident response scenarios without retraining) — the formula captures generalizable escalation structure
+4. A quality-gated knowledge base self-learning loop demonstrates a +15.0pp simulated auto-resolution lift at constant `threshold = 0.82` (illustrative simulation)
 
-The project is deployed as a full-stack TypeScript/Next.js application with 24 frontend routes, 83 passing tests across 18 test suites, Docker Compose deployment, and complete security hardening. It is ready for organizational pilot deployment on free-tier infrastructure.
+The project is built as a full-stack TypeScript/Next.js application with **20 App Router page routes**, **259 passing tests across 44 test files**, PostgreSQL queue & DLQ recovery, outbound endpoint remediation agent, Docker Compose deployment, and automated metric verification ([docs/METRICS.md](METRICS.md)).
 
 ---
 

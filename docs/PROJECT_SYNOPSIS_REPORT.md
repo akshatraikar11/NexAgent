@@ -736,7 +736,7 @@ The NexAgent system is engineered to run seamlessly across local development wor
 * **AI & Language Model SDKs:** `@google/generative-ai` (v0.24.0) for Gemini 1.5 Flash; `groq-sdk` (v0.9.0) for LLaMA-3.1-8b.
 * **Machine Learning & Calibration:** Python 3.10+ with `scikit-learn`, `pandas`, and `numpy` for offline logistic regression weight fitting.
 * **Containerization:** Docker Desktop (v26+) and Docker Compose (v2.x).
-* **Testing & Quality Assurance:** Jest (v29.x) and `ts-jest` for automated test suite execution (83/83 passing tests).
+* **Testing & Quality Assurance:** Vitest (v2.1.x) for automated backend test suite execution (259/259 passing tests across 44 files; see [docs/METRICS.md](METRICS.md)).
 
 ---
 
@@ -768,7 +768,7 @@ The escalation threshold was tuned on train+val splits (N=255) to $\theta = 0.32
 
 The auto-resolution console demonstrates the handling of routine, low-risk operational work items (e.g., VPN Access Password Reset Request):
 1. **Left Panel (Execution Stream):** Renders sequential pipeline step progress cards with real-time SSE streaming indicators, displaying successful execution across `fetch_ticket`, `classify_itil`, `search_kb`, `generate_response`, `run_guardrails`, and `ccep_evaluate`.
-2. **Right Panel (CCEP Decision Breakdown):** Renders an emerald green `AUTO_RESOLVE` badge, a radial score gauge showing $\text{Score} = 0.18 < 0.60$ (Safe), and low contribution bars across all four signals: Model Uncertainty ($0.05$), Category Error Rate ($0.04$), Guardrail Flags ($0.00$), and Action Reversibility ($0.09$).
+2. **Right Panel (CCEP Decision Breakdown):** Renders an emerald green `AUTO_RESOLVE` badge, a radial score gauge showing $\text{Score} = 0.14 < 0.32$ (Safe), and low contribution bars across all four signals: Model Uncertainty ($0.03$), Category Error Rate ($0.02$), Guardrail Flags ($0.00$), and Action Reversibility ($0.09$).
 
 #### Figure 10.2: Screenshot Output — Safety Interception & Escalation Workflow
 
@@ -778,7 +778,7 @@ The auto-resolution console demonstrates the handling of routine, low-risk opera
 
 The escalation console illustrates the governance policy intercepting high-risk operational anomalies (e.g., Double Charged Billing Dispute with detected PII exposure):
 1. **Left Panel (Execution Stream):** Highlights the detection of two security flags in amber during the `run_guardrails` step and halts autonomous action execution at `dispatch_human_escalation`.
-2. **Right Panel (CCEP Decision Breakdown):** Renders a prominent crimson `ESCALATE` badge and a redline gauge reading $\text{Score} = 0.74 \ge 0.60$ (High Risk). Elevated risk bars across Model Uncertainty ($0.22$), Category Error Rate ($0.18$), Guardrails ($0.14$), and Reversibility ($0.20$) substantiate why the system intercepted the action and triggered immediate PagerDuty on-call dispatch and Slack notifications to `#it-escalations`.
+2. **Right Panel (CCEP Decision Breakdown):** Renders a prominent crimson `ESCALATE` badge and a redline gauge reading $\text{Score} = 0.74 \ge 0.32$ (High Risk). Elevated risk bars across Model Uncertainty ($0.22$), Category Error Rate ($0.18$), Guardrails ($0.14$), and Reversibility ($0.20$) substantiate why the system intercepted the action and triggered immediate PagerDuty on-call dispatch and Slack notifications to `#it-escalations`.
 
 #### Figure 10.3: Screenshot Output — Full Application Web Interface & Navigation Shell
 
@@ -832,7 +832,7 @@ gantt
     All Features Implemented                   :milestone, m4, 2027-01-10, 0d
 
     section Phase 5: Testing & Evaluation
-    Unit & Integration Test Suite (83 tests)   :p5a, 2027-01-11, 2027-02-05
+    Unit & Integration Test Suite (259 tests)  :p5a, 2027-01-11, 2027-02-05
     4 Empirical Evaluations & Benchmarks       :p5b, 2027-01-25, 2027-02-20
     Evaluation Lock                            :milestone, m5, 2027-02-20, 0d
 
@@ -857,10 +857,10 @@ gantt
 | Phase | Duration | Weeks | Key Deliverables | Milestone |
 |:---:|:---|:---:|:---|:---|
 | **Phase 1** — Planning & Requirements | July 2026 | W1 – W4 | Literature survey on SECI knowledge conversion and ITIL governance, problem formulation, stakeholder requirements, SRS document. | **Project Inception Sign-Off** *(Jul 31)* |
-| **Phase 2** — System Design & Data Modeling | August 2026 | W5 – W8 | System architecture, DFD Levels 0–2, UML diagrams, 155-scenario ITIL dataset, CCEP formula, logistic regression weight fitting. | **Design Baseline Approved** *(Aug 31)* |
+| **Phase 2** — System Design & Data Modeling | August 2026 | W5 – W8 | System architecture, DFD Levels 0–2, UML diagrams, 300-scenario ITIL dataset (`train=210, val=45, test=45`), CCEP formula, logistic regression weight fitting. | **Design Baseline Approved** *(Aug 31)* |
 | **Phase 3** — Backend & Orchestrator | Sep – Mid Oct 2026 | W9 – W14 | PostgreSQL + Prisma data layer, custom async pipeline runner, SSE streaming, Gemini + Groq dual-LLM router, guardrail scanner (PII/SQLi). | **Backend Core Complete** *(Oct 15)* |
 | **Phase 4** — Workflows & UI Development | Mid Oct 2026 – Jan 2027 | W15 – W26 | ChromaDB vector RAG, all 6 workflows (Ticket Triage, Incident Response, KB Self-Learning, CI Triage, Build/Deploy, MergeGate), Next.js 14 dashboard, human approvals feedback loop, RBAC. | **All Features Implemented** *(Jan 10)* |
-| **Phase 5** — Testing & Evaluation | Jan – Feb 2027 | W27 – W32 | 83/83 unit and integration tests, 4 empirical evaluations (CCEP accuracy, naive LLM comparison, KB impact lift, cross-domain transfer). | **Evaluation Lock** *(Feb 20)* |
+| **Phase 5** — Testing & Evaluation | Jan – Feb 2027 | W27 – W32 | 259/259 Vitest tests across 44 files ([docs/METRICS.md](METRICS.md)), 4 empirical evaluations (CCEP accuracy, naive LLM comparison, KB impact simulation, cross-domain transfer). | **Evaluation Lock** *(Feb 20)* |
 | **Phase 6** — Security Audit & Optimization | Late Feb – Mar 2027 | W33 – W38 | Security penetration testing, rate-limit hardening, input sanitization audit, performance tuning, CCEP weight drift analysis. | **Production-Ready Sign-Off** *(Mar 31)* |
 | **Phase 7** — UAT & Deployment Packaging | April 2027 | W39 – W42 | Operator usability acceptance testing, SLA compliance checks, Docker Compose multi-container packaging, CI/CD pipeline setup. | **Deployment Ready** *(Apr 30)* |
 | **Phase 8** — Thesis & Final Defense | May 2027 | W43 – W44 | Final dissertation compilation, viva voce presentation slides, video walkthrough, Semester VIII project defense. | **Degree Award** *(May 31)* |
@@ -876,7 +876,7 @@ NexAgent successfully addresses the governance and safety dilemmas inherent in a
 Key contributions and achievements of this work include:
 1. **Mathematical Safety Guarantee:** Achieving an empirical Precision of $1.000$ across all evaluation baselines, proving that high-risk production tasks are never erroneously auto-resolved.
 2. **Dual-Model Semantic Arbitration:** Mitigating generative AI hallucinations through real-time cosine similarity embedding arbitration between Google Gemini 1.5 Flash and Groq LLaMA-3.1-8b.
-3. **Robust Cross-Domain Generalization:** Demonstrating strong zero-shot transferability ($\text{F1} = 0.800$) from service ticket triage to production incident management without retraining.
+3. **Robust Cross-Domain Generalization:** Demonstrating strong zero-shot transferability ($\text{F1} = 0.973$) from service ticket triage to production incident management without retraining ([docs/METRICS.md](METRICS.md)).
 4. **Self-Improving Knowledge Base:** Demonstrating a $+15\text{ percentage point}$ lift in safe auto-resolution rates through an automated, quality-gated vector learning loop.
 5. **Full-Stack Production Readiness:** Shipping a complete, containerized platform with 22 Next.js frontend routes, robust security hardening, and 83 verified automated test suites.
 

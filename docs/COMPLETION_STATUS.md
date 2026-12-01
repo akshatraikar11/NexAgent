@@ -1,5 +1,7 @@
 # NexAgent — Completion Status
 
+> **Historical Milestone Snapshot:** Captured on August 29, 2026. For current verified build, test, dataset, and evaluation counts, always refer to [docs/METRICS.md](METRICS.md) (generated dynamically by `cd backend && npm run gen:metrics`).
+
 **Last updated:** August 29, 2026  
 **Overall completion:** ~100% (all proposal deliverables implemented)
 

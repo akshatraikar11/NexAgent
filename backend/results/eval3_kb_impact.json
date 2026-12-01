@@ -1,0 +1,17 @@
+{
+  "kind": "illustrative simulation",
+  "simulation": true,
+  "note": "Parameterised illustrative simulation holding confidence threshold constant at 0.82 with +0.15 KB match boost — not measured longitudinal production telemetry.",
+  "threshold": 0.82,
+  "kbBoost": 0.15,
+  "totalScenarios": 20,
+  "before": {
+    "resolvedCount": 11,
+    "ratePercent": 55
+  },
+  "after": {
+    "resolvedCount": 14,
+    "ratePercent": 70
+  },
+  "liftPercentagePoints": 15
+}
