@@ -10,37 +10,15 @@ const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
 let inMemoryToken: string | null = null;
 
 export function getToken(): string | null {
-  if (inMemoryToken) return inMemoryToken;
-  if (typeof window !== "undefined") {
-    const stored = localStorage.getItem("nexagent_token");
-    if (stored) {
-      inMemoryToken = stored;
-      return stored;
-    }
-  }
-  return null;
+  return inMemoryToken;
 }
 
 export function setToken(token: string) {
   inMemoryToken = token;
-  if (typeof window !== "undefined") {
-    try {
-      localStorage.setItem("nexagent_token", token);
-    } catch {
-      // ignore storage errors
-    }
-  }
 }
 
 export function clearToken() {
   inMemoryToken = null;
-  if (typeof window !== "undefined") {
-    try {
-      localStorage.removeItem("nexagent_token");
-    } catch {
-      // ignore storage errors
-    }
-  }
 }
 
 async function request<T>(
@@ -48,24 +26,7 @@ async function request<T>(
   options: RequestInit = {},
   isRetry = false
 ): Promise<T> {
-  let token = getToken();
-
-  // If no token exists and in browser, auto-authenticate with dev session
-  if (!token && typeof window !== "undefined" && !path.startsWith("/auth/")) {
-    try {
-      const devRes = await fetch(`${BASE}/auth/dev-session`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-      });
-      if (devRes.ok) {
-        const data = await devRes.json();
-        setToken(data.token);
-        token = data.token;
-      }
-    } catch {
-      // ignore network errors during auto-session
-    }
-  }
+  const token = getToken();
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -79,20 +40,13 @@ async function request<T>(
     credentials: "include", // Send httpOnly session cookies automatically
   });
 
-  // If 401 Unauthorized, automatically refresh session and retry once
   if (res.status === 401 && !isRetry && !path.startsWith("/auth/")) {
-    try {
-      const devRes = await fetch(`${BASE}/auth/dev-session`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-      });
-      if (devRes.ok) {
-        const data = await devRes.json();
-        setToken(data.token);
-        return request<T>(path, options, true);
+    clearToken();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("nexagent:unauthorized"));
+      if (window.location.pathname !== "/login" && window.location.pathname !== "/signup") {
+        window.location.assign("/login");
       }
-    } catch {
-      // ignore
     }
   }
 

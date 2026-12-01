@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { api, setToken, clearToken, getToken } from "./api";
+import { api, setToken, clearToken } from "./api";
 
 interface User {
   id: string;
@@ -15,6 +15,7 @@ interface AuthContextValue {
   token: string | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  devLogin: () => Promise<void>;
   register: (email: string, password: string, name: string) => Promise<void>;
   logout: () => void;
 }
@@ -27,36 +28,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const saved = getToken();
-    if (saved) {
-      setTokenState(saved);
-      api.auth
-        .me()
-        .then((u) => setUser(u))
-        .catch(() => autoLoginAdmin())
-        .finally(() => setLoading(false));
-    } else {
-      autoLoginAdmin();
-    }
+    let active = true;
+    api.auth
+      .me()
+      .then((u) => {
+        if (active) setUser(u);
+      })
+      .catch(() => {
+        if (active) {
+          clearToken();
+          setTokenState(null);
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
-    async function autoLoginAdmin() {
-      try {
-        const res = await api.auth.devSession();
-        setToken(res.token);
-        setTokenState(res.token);
-        setUser(res.user);
-      } catch {
-        clearToken();
-        setTokenState(null);
-        setUser(null);
-      } finally {
-        setLoading(false);
-      }
-    }
+    const onUnauthorized = () => {
+      clearToken();
+      setTokenState(null);
+      setUser(null);
+    };
+    window.addEventListener("nexagent:unauthorized", onUnauthorized);
+    return () => {
+      active = false;
+      window.removeEventListener("nexagent:unauthorized", onUnauthorized);
+    };
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const res = await api.auth.login(email, password);
+    setToken(res.token);
+    setTokenState(res.token);
+    setUser(res.user);
+  }, []);
+
+  const devLogin = useCallback(async () => {
+    const res = await api.auth.devSession();
     setToken(res.token);
     setTokenState(res.token);
     setUser(res.user);
@@ -81,7 +90,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, token, loading, login, devLogin, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

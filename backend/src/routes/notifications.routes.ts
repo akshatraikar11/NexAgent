@@ -46,16 +46,32 @@ notificationsRouter.get('/', authenticateJWT, async (req: AuthenticatedRequest, 
     const limit = Math.min(parseInt(String(req.query.limit ?? '50'), 10), 100);
     const unreadOnly = req.query.unreadOnly === 'true';
 
-    const notifications = await prisma.notification.findMany({
+    const rawNotifications = await prisma.notification.findMany({
       where: {
         OR: [{ userId }, { userId: null }], // personal + broadcasts
-        ...(unreadOnly ? { isRead: false } : {}),
+      },
+      include: {
+        receipts: {
+          where: { userId },
+          select: { readAt: true },
+        },
       },
       orderBy: { createdAt: 'desc' },
-      take: limit,
+      take: unreadOnly ? limit * 3 : limit,
     });
 
-    res.json(notifications);
+    const mapped = rawNotifications.map(({ receipts, ...n }) => {
+      const receipt = receipts?.[0];
+      const userIsRead = n.userId === null ? Boolean(receipt) : n.isRead;
+      return {
+        ...n,
+        isRead: userIsRead,
+        readAt: receipt?.readAt ?? n.readAt,
+      };
+    });
+
+    const filtered = unreadOnly ? mapped.filter((n) => !n.isRead).slice(0, limit) : mapped;
+    res.json(filtered);
   } catch (err) { next(err); }
 });
 
@@ -63,28 +79,44 @@ notificationsRouter.get('/', authenticateJWT, async (req: AuthenticatedRequest, 
 notificationsRouter.get('/unread-count', authenticateJWT, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
     const userId = req.user!.userId;
-    const count = await prisma.notification.count({
-      where: {
-        OR: [{ userId }, { userId: null }],
-        isRead: false,
-      },
-    });
-    res.json({ count });
+    const [personalUnread, broadcastUnread] = await Promise.all([
+      prisma.notification.count({
+        where: { userId, isRead: false },
+      }),
+      prisma.notification.count({
+        where: {
+          userId: null,
+          receipts: { none: { userId } },
+        },
+      }),
+    ]);
+    res.json({ count: personalUnread + broadcastUnread });
   } catch (err) { next(err); }
 });
 
-// PATCH /notifications/:id/read — IDOR protected: only recipient or admin can mark read
+// PATCH /notifications/:id/read — IDOR protected + per-user receipts for broadcast notifications
 notificationsRouter.patch('/:id/read', authenticateJWT, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
     const notifId = String(req.params.id);
+    const userId = req.user!.userId;
     const existing = await prisma.notification.findUnique({ where: { id: notifId } });
     if (!existing) {
       res.status(404).json({ error: 'NOT_FOUND', message: 'Notification not found' });
       return;
     }
 
-    if (req.user!.role !== 'ADMIN' && existing.userId !== null && existing.userId !== req.user!.userId) {
+    if (req.user!.role !== 'ADMIN' && existing.userId !== null && existing.userId !== userId) {
       res.status(403).json({ error: 'FORBIDDEN', message: 'Access denied to this notification' });
+      return;
+    }
+
+    if (existing.userId === null) {
+      const receipt = await prisma.notificationReceipt.upsert({
+        where: { notificationId_userId: { notificationId: notifId, userId } },
+        update: { readAt: new Date() },
+        create: { notificationId: notifId, userId },
+      });
+      res.json({ ...existing, isRead: true, readAt: receipt.readAt });
       return;
     }
 
@@ -100,13 +132,28 @@ notificationsRouter.patch('/:id/read', authenticateJWT, async (req: Authenticate
 notificationsRouter.patch('/read-all', authenticateJWT, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
     const userId = req.user!.userId;
-    await prisma.notification.updateMany({
+    const unreadBroadcasts = await prisma.notification.findMany({
       where: {
-        OR: [{ userId }, { userId: null }],
-        isRead: false,
+        userId: null,
+        receipts: { none: { userId } },
       },
-      data: { isRead: true, readAt: new Date() },
+      select: { id: true },
     });
+
+    await prisma.$transaction([
+      prisma.notification.updateMany({
+        where: { userId, isRead: false },
+        data: { isRead: true, readAt: new Date() },
+      }),
+      ...(unreadBroadcasts.length > 0
+        ? [
+            prisma.notificationReceipt.createMany({
+              data: unreadBroadcasts.map((b) => ({ notificationId: b.id, userId })),
+              skipDuplicates: true,
+            }),
+          ]
+        : []),
+    ]);
     res.json({ success: true });
   } catch (err) { next(err); }
 });

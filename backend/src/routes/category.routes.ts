@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { prisma } from '../db/client.js';
-import { authenticateJWT, AuthenticatedRequest } from '../middleware/auth.js';
+import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { z } from 'zod';
 
 export const categoryRouter = Router();
@@ -10,7 +10,7 @@ const CreateCategorySchema = z.object({
   description: z.string().optional(),
 });
 
-categoryRouter.post('/', authenticateJWT, async (req: AuthenticatedRequest, res: Response, next) => {
+categoryRouter.post('/', authenticateJWT, requireRole('ADMIN'), async (req: AuthenticatedRequest, res: Response, next) => {
   try {
     const input = CreateCategorySchema.parse(req.body);
     const category = await prisma.category.create({

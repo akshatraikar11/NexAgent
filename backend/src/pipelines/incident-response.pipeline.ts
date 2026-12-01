@@ -4,6 +4,7 @@ import { SlackMCPConnector } from '../mcp/slack.connector.js';
 import { pagerdutyConnector } from '../mcp/pagerduty.connector.js';
 import { generateDualLLMResponse } from '../llm/router.js';
 import { redactPIIFromText } from '../guardrails/scanner.js';
+import { screenTicketInput } from '../guardrails/pre-llm-screen.js';
 import { getActionReversibilityWeight } from '../ccep/signals.js';
 import { classifyIncidentSeverity, severityToReversibilityHint } from '../agency/severity.js';
 import { buildIncidentPrompt } from '../agency/prompts.js';
@@ -159,13 +160,17 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const severity = String(ctx.metadata['incidentSeverity'] || 'P2');
       const correlated = (ctx.stepResults['correlate_history'] as { correlatedSummary?: string })?.correlatedSummary;
+      const screened = screenTicketInput(ctx.ticketTitle || '', ctx.ticketDescription || '');
+      if (screened.wasRedacted) {
+        ctx.metadata['preScreenRedacted'] = true;
+      }
       const prompt = buildIncidentPrompt(
-        ctx.ticketTitle || '',
-        ctx.ticketDescription || '',
+        screened.title,
+        screened.description,
         severity,
         correlated
       );
-      const llmResult = await generateDualLLMResponse(prompt, ctx.ticketTitle);
+      const llmResult = await generateDualLLMResponse(prompt, screened.title);
 
       ctx.llmResponse = llmResult.response;
       ctx.geminiConfidence = llmResult.geminiConfidence;

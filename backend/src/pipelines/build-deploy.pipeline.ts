@@ -12,6 +12,7 @@ import { Step, PipelineContext } from '../orchestrator/types.js';
 import { GitHubMCPConnector } from '../mcp/github.connector.js';
 import { SlackMCPConnector } from '../mcp/slack.connector.js';
 import { generateDualLLMResponse } from '../llm/router.js';
+import { screenTicketInput } from '../guardrails/pre-llm-screen.js';
 import { getActionReversibilityWeight, computeTransienceScore } from '../ccep/signals.js';
 import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
@@ -87,16 +88,22 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
         branch: string; environment: string;
       };
 
+      const screenedMeta = screenTicketInput(build.errorType, `${build.workflow} (${build.environment}/${build.branch})`);
+      const screenedMsg = screenTicketInput(build.workflow, build.errorMessage);
+      if (screenedMeta.wasRedacted || screenedMsg.wasRedacted) {
+        ctx.metadata['preScreenRedacted'] = true;
+      }
+
       const prompt = [
-        `Build/Deploy failure in workflow: ${build.workflow}`,
-        `Environment: ${build.environment}, Branch: ${build.branch}`,
-        `Error type hint: ${build.errorType}`,
-        `Error message: ${build.errorMessage}`,
+        `Build/Deploy failure in workflow: ${screenedMsg.title}`,
+        `Environment/Branch: ${screenedMeta.description}`,
+        `Error type hint: ${screenedMeta.title}`,
+        `Error message: ${screenedMsg.description}`,
         `Classify: is this a transient infrastructure issue (safe to auto-retry) or a code/config error (needs human fix)?`,
         `Provide confidence score (0.0–1.0) that this is safe to AUTO_RESOLVE (retry).`,
       ].join('\n');
 
-      const llmResult = await generateDualLLMResponse(prompt, `Build error: ${build.errorType}`);
+      const llmResult = await generateDualLLMResponse(prompt, `Build error: ${screenedMeta.title}`);
 
       ctx.llmResponse = llmResult.response;
       ctx.geminiConfidence = llmResult.geminiConfidence;

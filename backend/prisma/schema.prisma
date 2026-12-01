@@ -272,10 +272,24 @@ model Notification {
   readAt      DateTime?
 
   user        User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  receipts    NotificationReceipt[]
 
   @@index([userId, isRead])
   @@index([createdAt(sort: Desc)])
   @@map("notifications")
+}
+
+model NotificationReceipt {
+  id             String       @id @default(uuid())
+  notificationId String
+  userId         String
+  readAt         DateTime     @default(now())
+
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, userId])
+  @@index([userId])
+  @@map("notification_receipts")
 }
 
 // ── Test / Build run history (flakiness + transience scoring) ─────────────────

@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ArrowRight } from "lucide-react";
 
+const DEV_LOGIN_ENABLED = process.env.NEXT_PUBLIC_DEV_LOGIN === "true";
+
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, devLogin } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -32,6 +34,20 @@ export default function LoginPage() {
       } else {
         setError(msg);
       }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleDevLogin() {
+    setError("");
+    setLoading(true);
+    try {
+      await devLogin();
+      router.replace("/");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Dev login failed";
+      setError(msg.includes("403") ? "Dev login is disabled on the backend (set ALLOW_DEV_SESSION=true)." : msg);
     } finally {
       setLoading(false);
     }
@@ -79,6 +95,18 @@ export default function LoginPage() {
             )}
             {loading && "Signing in…"}
           </Button>
+
+          {DEV_LOGIN_ENABLED && (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full h-9 text-xs"
+              disabled={loading}
+              onClick={handleDevLogin}
+            >
+              Dev Login (Admin)
+            </Button>
+          )}
         </form>
 
         <p className="text-center text-xs text-muted-foreground">

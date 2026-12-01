@@ -130,8 +130,12 @@ authRouter.post('/login', loginLimiter, async (req: AuthenticatedRequest, res: R
 
 authRouter.post('/dev-session', async (_req, res: Response, next) => {
   try {
-    if (config.nodeEnv === 'production') {
-      res.status(403).json({ error: 'FORBIDDEN', message: 'Dev session disabled in production' });
+    const nodeEnv = (process.env.NODE_ENV ?? config.nodeEnv).trim().toLowerCase();
+    if (nodeEnv === 'production' || process.env.ALLOW_DEV_SESSION !== 'true') {
+      res.status(403).json({
+        error: 'FORBIDDEN',
+        message: 'Dev session is disabled (requires non-production NODE_ENV and ALLOW_DEV_SESSION=true)',
+      });
       return;
     }
     const admin = await prisma.user.findFirst({ where: { role: 'ADMIN' } });

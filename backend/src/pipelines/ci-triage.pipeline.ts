@@ -12,6 +12,7 @@ import { Step, PipelineContext } from '../orchestrator/types.js';
 import { GitHubMCPConnector } from '../mcp/github.connector.js';
 import { SlackMCPConnector } from '../mcp/slack.connector.js';
 import { generateDualLLMResponse } from '../llm/router.js';
+import { screenTicketInput } from '../guardrails/pre-llm-screen.js';
 import { getActionReversibilityWeight, computeFlakinessScore } from '../ccep/signals.js';
 import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
@@ -86,15 +87,20 @@ export const CI_TRIAGE_STEPS: Step[] = [
         failedTests: string[]; errorLogs: string; isFlaky: boolean; branch: string;
         runId: string;
       };
+      const screenedLogs = screenTicketInput(ciRun.failedTests[0] || 'CI Failure', ciRun.errorLogs);
+      const screenedTests = screenTicketInput(ciRun.branch, ciRun.failedTests.join(', '));
+      if (screenedLogs.wasRedacted || screenedTests.wasRedacted) {
+        ctx.metadata['preScreenRedacted'] = true;
+      }
       const prompt = [
-        `CI run failed on branch: ${ciRun.branch}`,
-        `Failed tests: ${ciRun.failedTests.join(', ')}`,
-        `Error logs: ${ciRun.errorLogs}`,
+        `CI run failed on branch: ${screenedTests.title}`,
+        `Failed tests: ${screenedTests.description}`,
+        `Error logs: ${screenedLogs.description}`,
         `Classify: is this a flaky test failure (transient) or a real code regression?`,
         `Provide a confidence score (0.0-1.0) for AUTO_RESOLVE (retry the flaky test).`,
       ].join('\n');
 
-      const llmResult = await generateDualLLMResponse(prompt, ciRun.failedTests[0] || 'CI Failure');
+      const llmResult = await generateDualLLMResponse(prompt, screenedLogs.title);
 
       ctx.llmResponse = llmResult.response;
       ctx.geminiConfidence = llmResult.geminiConfidence;

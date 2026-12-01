@@ -54,7 +54,19 @@ ticketRouter.get('/', authenticateJWT, async (req: AuthenticatedRequest, res: Re
       orderBy: { createdAt: 'desc' },
       include: { category: true, decisions: true },
     });
-    res.json(tickets);
+
+    // IDOR enforcement matching GET /tickets/:id: non-ADMIN callers only see
+    // tickets they created or system/unassigned tickets (createdBy unset).
+    const scoped =
+      req.user!.role === 'ADMIN'
+        ? tickets
+        : tickets.filter((t) => {
+            const meta = (t.metadata as Record<string, unknown> | null) || {};
+            const createdBy = meta.createdBy as string | undefined;
+            return !createdBy || createdBy === req.user!.userId;
+          });
+
+    res.json(scoped);
   } catch (error) {
     next(error);
   }
