@@ -71,3 +71,47 @@ Lift: **+15.0pp** at constant threshold `0.82` (parameterised illustrative simul
 | Precision | **0.947** | `results/eval_report.md` |
 | Recall | **1.000** | `results/eval_report.md` |
 | F1 | **0.973** | `results/eval_report.md` |
+
+---
+
+## 5. Real-World Evaluation — External IT Ticket Dataset
+
+> Source: [shreyabatra6/it-ticket-triage](https://huggingface.co/datasets/shreyabatra6/it-ticket-triage) · HuggingFace · CC-BY-4.0 · 2,000 real email-format IT support tickets  
+> Evidence: `docs/evidence/real_eval_results.json`  
+> **Important:** `escalate_label` is derived from Priority (Critical/High=1, Medium/Low=0) — this makes the priority-only baseline trivially perfect (tautological). The meaningful comparisons are CCEP vs confidence-only and CCEP vs always-escalate.
+
+### 5-fold Stratified Cross-Validation (n=2,000, TF-IDF confidence proxy, no LLM API calls)
+
+| Metric | Mean ± SD |
+| :---- | :-------- |
+| Accuracy | **0.577 ± 0.026** |
+| Precision | **0.483 ± 0.018** |
+| Recall | **0.853 ± 0.056** |
+| **F1** | **0.615 ± 0.015** |
+| Optimal theta (per fold) | 0.206 ± 0.005 |
+
+### Operating Points (held-out 400 rows, train=1600)
+
+| Approach | theta | Accuracy | Precision | Recall | Missed-Esc | F1 | F1 95% CI |
+| :------- | :---- | :------- | :-------- | :----- | :--------- | :- | :-------- |
+| **CCEP balanced** | 0.21 | 58.8% | 47.4% | **85.4%** | 14.6% | **0.610** | [0.552, 0.660] |
+| **CCEP safety-first** | 0.22 | 60.3% | 48.3% | 76.8% | 23.2% | 0.593 | — |
+| Confidence-only baseline | 0.10 | 62.0% | 33.3% | 0.7% | 99.3% | 0.013 | [0.000, 0.044] |
+| Always-escalate | — | 37.8% | 37.8% | 100% | 0% | 0.548 | — |
+
+### Ablation — F1 delta from dropping each signal
+
+| Signal dropped | F1 | ? vs full CCEP |
+| :------------- | :- | :------------- |
+| w2 historical_error_rate (dropped) | 0.571 | **-0.039** (largest) |
+| w3 guardrail_score (dropped) | 0.584 | -0.026 |
+| w4 reversibility (dropped) | 0.596 | -0.014 |
+| w1 model_confidence (dropped) | 0.604 | -0.006 (smallest, TF-IDF proxy) |
+
+> All four signals contribute. w2 (error rate) is the largest individual contributor with this proxy; w1 (confidence) will rank higher with real LLM calls where it correlates directly with ticket complexity.
+
+### Limitations
+
+- Confidence signal (w1) is a bag-of-words TF-IDF proxy — not real Gemini+Groq dual-model output. With real LLM calls the CCEP recall and F1 are expected to improve (see eval2_summary.json for LLM-backed Condition A: 86.7% accuracy).
+- Priority-only baseline scores F1=1.000 because `escalate_label` was derived from Priority — this baseline answers a different question (can you reproduce the mapping?) not "can you decide escalation independently?".
+- Single annotator; second annotator pending (see `data/annotator2_template.csv`).

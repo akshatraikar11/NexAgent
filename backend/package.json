@@ -29,6 +29,8 @@
     "demo": "tsx scripts/demo_all_workflows.ts",
     "demo:feedback": "tsx scripts/demo_feedback_loop.ts",
     "demo:flip": "tsx scripts/demo_decision_flip.ts",
+    "replay": "tsx scripts/replay_historical.ts",
+    "simulate": "tsx scripts/simulate_traffic.ts",
     "package": "cd .. && git archive -o NexAgent-submission.zip HEAD && npx tsx backend/scripts/verify-package.ts NexAgent-submission.zip"
   },
   "prisma": {
