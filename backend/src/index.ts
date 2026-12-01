@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { app } from './app.js';
 import { config, validateConfig } from './config/index.js';
+import { warnIfDefaultingToShadow } from './config/mode-banner.js';
 import { logger } from './utils/logger.js';
 import { ensureMCPClients } from './mcp/client-factory.js';
 import { flushLangfuse } from './observability/langfuse.js';
@@ -28,6 +29,7 @@ if (!envResult.success) {
 }
 
 logger.info(`[STARTUP] Environment validated. NODE_ENV=${config.nodeEnv}, mockMode=${config.mockMode}, port=${config.port}`);
+warnIfDefaultingToShadow(process.env, logger);
 
 // ── MCP clients ───────────────────────────────────────────────────────────────
 ensureMCPClients().catch((err) => {

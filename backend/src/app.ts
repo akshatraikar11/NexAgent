@@ -22,7 +22,23 @@ import { webhookRouter } from './routes/webhook.routes.js';
 import { initLangfuseTracing } from './observability/langfuse.js';
 import { config } from './config/index.js';
 import { isDatabaseConnected } from './db/client.js';
+import { chromaKBClient } from './chromadb/client.js';
+import { pipelineQueue } from './orchestrator/queue/pipeline-queue.service.js';
+import { getExecutionMode } from './ccep/types.js';
 import { bootstrapQueueWorkers } from './orchestrator/queue/bootstrap.js';
+import fs from 'fs';
+import path from 'path';
+
+const APP_VERSION = (() => {
+  try {
+    const pkgPath = path.resolve(__dirname, '../package.json');
+    const raw = fs.readFileSync(pkgPath, 'utf-8');
+    const parsed = JSON.parse(raw) as { version?: string };
+    return parsed.version || '1.0.0';
+  } catch {
+    return '1.0.0';
+  }
+})();
 
 // Initialize observability once per process
 initLangfuseTracing();
@@ -59,31 +75,52 @@ export function createApp(): Express {
   }));
   app.use(requestLogger);
 
-  app.get('/health', (_req, res) => {
+  app.get('/health', async (_req, res) => {
+    const [db, kb] = await Promise.all([
+      isDatabaseConnected(),
+      chromaKBClient.getBackendStatus(),
+    ]);
+    const mockMode = process.env.MOCK_MODE === 'true';
+    const executionMode = getExecutionMode(process.env);
+    const qStatus = pipelineQueue.getQueueStatus();
+
     res.json({
-      status: 'UP',
+      status: db ? 'UP' : 'DEGRADED',
       system: 'NexAgent Platform',
-      version: '2.0.0',
+      version: APP_VERSION,
+      db,
+      kb,
+      mockMode,
+      executionMode,
+      queueDepth: qStatus.queueLength,
+      dlqDepth: qStatus.dlqLength,
       timestamp: new Date().toISOString(),
     });
   });
 
   app.get('/health/detail', authenticateJWT, async (_req: AuthenticatedRequest, res: Response) => {
-    const dbOk = await isDatabaseConnected();
-    let chromaOk = false;
-    try {
-      const r = await fetch(`${config.chromaDbUrl}/api/v1/heartbeat`, { signal: AbortSignal.timeout(3000) });
-      chromaOk = r.ok;
-    } catch { chromaOk = false; }
+    const [dbOk, kb] = await Promise.all([
+      isDatabaseConnected(),
+      chromaKBClient.getBackendStatus(),
+    ]);
+    const mockMode = process.env.MOCK_MODE === 'true';
+    const executionMode = getExecutionMode(process.env);
+    const qStatus = pipelineQueue.getQueueStatus();
 
     res.json({
       status: dbOk ? 'UP' : 'DEGRADED',
-      mockMode: config.mockMode,
+      version: APP_VERSION,
+      db: dbOk,
+      kb,
+      mockMode,
+      executionMode,
+      queueDepth: qStatus.queueLength,
+      dlqDepth: qStatus.dlqLength,
       timestamp: new Date().toISOString(),
       services: {
         database: dbOk ? 'UP' : 'DOWN',
-        chromadb: chromaOk ? 'UP' : 'DOWN',
-        llm: config.mockMode ? 'mock' : 'live',
+        chromadb: kb === 'chroma' ? 'UP' : 'DOWN',
+        llm: mockMode ? 'mock' : 'live',
       },
     });
   });

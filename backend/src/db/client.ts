@@ -16,12 +16,18 @@ if (process.env.NODE_ENV !== 'production') {
   globalThis.prismaGlobal = prisma;
 }
 
-// Global flag to track if DB is available (tested on first query attempt)
-let isDbAvailable: boolean | null = null;
+// TTL cache for DB reachability so transient disconnects and late startups recover automatically
+const DB_OK_TTL_MS = 10_000;
+const DB_DOWN_TTL_MS = 5_000;
+let dbCache: { value: boolean; checkedAt: number } | null = null;
 
 export async function isDatabaseConnected(): Promise<boolean> {
-  if (isDbAvailable !== null) {
-    return isDbAvailable;
+  const now = Date.now();
+  if (dbCache !== null) {
+    const ttl = dbCache.value ? DB_OK_TTL_MS : DB_DOWN_TTL_MS;
+    if (now - dbCache.checkedAt < ttl) {
+      return dbCache.value;
+    }
   }
 
   try {
@@ -32,17 +38,23 @@ export async function isDatabaseConnected(): Promise<boolean> {
     );
 
     await Promise.race([probePromise, timeoutPromise]);
-    isDbAvailable = true;
-    logger.info('[DATABASE] Postgres connection verified successfully.');
+    const wasDown = dbCache?.value === false || dbCache === null;
+    dbCache = { value: true, checkedAt: Date.now() };
+    if (wasDown) {
+      logger.info('[DATABASE] Postgres connection verified successfully.');
+    }
     return true;
   } catch (error) {
-    isDbAvailable = false;
-    logger.warn('[DATABASE] Postgres server unreachable — running in memory/mock persistence mode.');
+    const wasUp = dbCache?.value !== false;
+    dbCache = { value: false, checkedAt: Date.now() };
+    if (wasUp) {
+      logger.warn('[DATABASE] Postgres server unreachable — running in memory/mock persistence mode.');
+    }
     return false;
   }
 }
 
 // Reset DB availability state for testing
 export function resetDbState(): void {
-  isDbAvailable = null;
+  dbCache = null;
 }

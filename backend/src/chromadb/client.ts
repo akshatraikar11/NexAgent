@@ -11,9 +11,11 @@ export interface IngestSolutionParams {
 
 export class ChromaKBClient {
   private client: ChromaClient;
+  private serverUrl: string;
   private collectionName = 'nexagent-kb';
   private collection: Collection | null = null;
   private isFallbackMode = false;
+  private lastFallbackCheckAt = 0;
   private fallbackStore: Array<{
     id: string;
     ticketId: string;
@@ -24,17 +26,44 @@ export class ChromaKBClient {
   }> = [];
 
   constructor(serverUrl = process.env.CHROMADB_URL || 'http://localhost:8000') {
-    this.client = new ChromaClient({ path: serverUrl });
+    this.serverUrl = serverUrl.replace(/\/+$/, '');
+    this.client = new ChromaClient({ path: this.serverUrl });
+  }
+
+  /** Probes live ChromaDB heartbeat; returns 'chroma' when reachable, 'fallback' otherwise. */
+  public async getBackendStatus(): Promise<'chroma' | 'fallback'> {
+    if (this.isFallbackMode && Date.now() - this.lastFallbackCheckAt < 15_000) {
+      return 'fallback';
+    }
+    for (const ep of ['/api/v2/heartbeat', '/api/v1/heartbeat']) {
+      try {
+        const res = await fetch(`${this.serverUrl}${ep}`, { signal: AbortSignal.timeout(400) });
+        if (res.ok) {
+          this.isFallbackMode = false;
+          return 'chroma';
+        }
+      } catch {
+        // try next endpoint
+      }
+    }
+    this.isFallbackMode = true;
+    this.lastFallbackCheckAt = Date.now();
+    return 'fallback';
   }
 
   public async initialize(): Promise<void> {
+    if (this.isFallbackMode && Date.now() - this.lastFallbackCheckAt < 15_000) {
+      return;
+    }
     try {
       this.collection = await this.client.getOrCreateCollection({
         name: this.collectionName,
       });
+      this.isFallbackMode = false;
       logger.info(`[CHROMADB] Connected to ChromaDB server, collection '${this.collectionName}' ready.`);
     } catch (error) {
       this.isFallbackMode = true;
+      this.lastFallbackCheckAt = Date.now();
       console.warn('[CHROMADB] Server unreachable, using local fallback vector store');
       logger.warn({ err: error }, '[CHROMADB] Server unreachable, using local fallback vector store');
       
