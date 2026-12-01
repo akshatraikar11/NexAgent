@@ -53,13 +53,16 @@ interface DemoScenario {
 // Scenarios aligned to mock fixtures in jira.mock.ts, github.mock.ts, sentry.mock.ts, llm/mock.ts
 const SCENARIOS: DemoScenario[] = [
   {
-    name: 'W1: VPN Password Reset → auto-resolve (or verification-failed)',
+    name: 'W1a: VPN Password Reset → auto-resolve (mock success path)',
     type: 'TICKET_TRIAGE',
-    // Both outcomes are correct: AUTO_RESOLVE if host verification passes,
-    // AUTO_RESOLVE_FAILED_VERIFICATION if DNS flush or gateway ping fails on this machine.
-    // The verification gate is working either way — it proves the post-fix check runs.
+    expectedDecision: 'AUTO_RESOLVE',
+    ctx: { externalTicketId: 'JIRA-101', actionType: 'jira_comment', metadata: { _mockRemediationFail: false } },
+  },
+  {
+    name: 'W1b: VPN Password Reset → verification-failed (mock failure path)',
+    type: 'TICKET_TRIAGE',
     expectedDecision: 'AUTO_RESOLVE_FAILED_VERIFICATION',
-    ctx: { externalTicketId: 'JIRA-101', actionType: 'jira_comment' },
+    ctx: { externalTicketId: 'JIRA-101', actionType: 'jira_comment', metadata: { _mockRemediationFail: true } },
   },
   {
     name: 'W1: Billing Double Charge → escalate',
@@ -181,18 +184,13 @@ function checkPass(
     const ingested = final.stepResults['ingest_kb'] as { ingested?: boolean } | undefined;
     return ingested?.ingested === true;
   }
-  // For the VPN ticket, both AUTO_RESOLVE and AUTO_RESOLVE_FAILED_VERIFICATION are correct:
-  // the former means the host was healthy and remediation verified; the latter means the
-  // verification gate correctly caught a failure and escalated. Either proves the pipeline works.
-  if (expected === 'AUTO_RESOLVE_FAILED_VERIFICATION') {
-    return final.decision === 'AUTO_RESOLVE_FAILED_VERIFICATION' || final.decision === 'AUTO_RESOLVE';
-  }
+  // Strict single-outcome check — no OR-pass allowed
   return final.decision === expected;
 }
 
 async function main() {
   console.log('\n' + '='.repeat(72));
-  console.log('  NEXAGENT LIVE DEMO — 6 Workflows x 11 Scenarios + 4 Evaluations');
+  console.log('  NEXAGENT LIVE DEMO — 6 Workflows x 12 Scenarios + 4 Evaluations');
   console.log('='.repeat(72));
 
   // Clear TestRunHistory so CI/Build flakiness signals always start fresh.
@@ -239,6 +237,13 @@ async function main() {
 
     const ctx: PipelineContext = { ...baseContext(runId, scenario.type), ...scenario.ctx, runId };
     if (scenario.ctx.metadata) ctx.metadata = { ...scenario.ctx.metadata };
+
+    // Inject mock failure flag for verification-fail path before pipeline runs
+    if (ctx.metadata['_mockRemediationFail'] === true) {
+      process.env.MOCK_REMEDIATION_FAIL = 'true';
+    } else {
+      delete process.env.MOCK_REMEDIATION_FAIL;
+    }
 
     const final = await runPipeline(steps, ctx, { backoffBaseMs: 1 });
     const pass = checkPass(scenario.expectedDecision, final);
