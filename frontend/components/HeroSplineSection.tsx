@@ -15,6 +15,10 @@ import {
 
 interface HeroSplineSectionProps {
   activeDecisionsCount?: number;
+  autoRate?: string;
+  escalatedCount?: number;
+  threshold?: number;
+  modeLabel?: string;
   healthLatency?: string;
   isLive?: boolean;
   onRefresh?: () => void;
@@ -23,8 +27,12 @@ interface HeroSplineSectionProps {
 
 export function HeroSplineSection({
   activeDecisionsCount = 0,
-  healthLatency = "12ms",
-  isLive = true,
+  autoRate = "—",
+  escalatedCount = 0,
+  threshold = 0.32,
+  modeLabel = "CHECKING",
+  healthLatency = "—",
+  isLive = false,
   onRefresh,
   isRefreshing = false,
 }: HeroSplineSectionProps) {
@@ -43,22 +51,22 @@ export function HeroSplineSection({
       {/* Cybernetic Background Grid Overlay */}
       <div className="absolute inset-0 bg-[linear-gradient(to_right,#1e293b15_1px,transparent_1px),linear-gradient(to_bottom,#1e293b15_1px,transparent_1px)] bg-[size:32px_32px] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_40%,#000_70%,transparent_100%)] pointer-events-none" />
 
-      <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 min-h-[440px] items-center p-6 md:p-10 gap-8">
+      <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 min-h-[420px] items-center p-6 md:p-10 gap-8">
         {/* Left Column: Intelligence Telemetry & Action */}
         <div className="lg:col-span-7 flex flex-col justify-center space-y-6">
           {/* Status Badge */}
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-400/20 text-cyan-300 text-xs font-mono">
               <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-500" />
+                {isLive && <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />}
+                <span className={`relative inline-flex rounded-full h-2 w-2 ${isLive ? "bg-cyan-500" : "bg-amber-500"}`} />
               </span>
-              CCEP SENTINEL v2.4 • {isLive ? "MONITORING LIVE" : "IDLE"}
+              CCEP ENGINE • {modeLabel}
             </div>
 
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700/80 text-slate-300 text-xs font-mono">
               <Cpu className="w-3.5 h-3.5 text-indigo-400" />
-              Latency: {healthLatency}
+              API: {healthLatency}
             </div>
 
             {onRefresh && (
@@ -85,9 +93,9 @@ export function HeroSplineSection({
               </span>
             </h1>
             <p className="text-slate-400 text-sm md:text-base max-w-xl font-sans leading-relaxed">
-              NexAgent actively correlats multi-dimensional alerts, resolves
-              high-confidence incidents via CCEP guardrails, and escalates edge
-              cases with zero-drift telemetry.
+              NexAgent actively correlates multi-dimensional alerts, resolves
+              low-risk items via CCEP guardrails, and escalates edge cases with
+              full signal attribution.
             </p>
           </div>
 
@@ -104,22 +112,22 @@ export function HeroSplineSection({
             </div>
 
             <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800/90 backdrop-blur">
-              <p className="text-[11px] font-mono text-slate-400">AUTO-HEAL</p>
+              <p className="text-[11px] font-mono text-slate-400">AUTO-RESOLVE</p>
               <p className="text-xl font-bold font-display text-cyan-300 mt-0.5">
-                94.2%
+                {autoRate}
               </p>
               <p className="text-[10px] text-slate-400 font-mono mt-1">
-                Zero human touch
+                {activeDecisionsCount === 0 ? "No runs yet" : `Score < θ (${threshold.toFixed(2)})`}
               </p>
             </div>
 
             <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800/90 backdrop-blur">
-              <p className="text-[11px] font-mono text-slate-400">MTTR IMPACT</p>
+              <p className="text-[11px] font-mono text-slate-400">ESCALATED</p>
               <p className="text-xl font-bold font-display text-indigo-300 mt-0.5">
-                -78%
+                {activeDecisionsCount === 0 ? "—" : escalatedCount}
               </p>
               <p className="text-[10px] text-slate-400 font-mono mt-1">
-                Vs manual triage
+                {activeDecisionsCount === 0 ? "Awaiting runs" : "Human review"}
               </p>
             </div>
           </div>
@@ -152,24 +160,14 @@ export function HeroSplineSection({
           </div>
         </div>
 
-        {/* Right Column: 21st.dev Interactive 3D Spline Canvas */}
-        <div className="lg:col-span-5 h-[340px] md:h-[420px] w-full relative rounded-2xl overflow-hidden bg-slate-950/60 border border-slate-800/60 flex flex-col justify-end">
-          {/* Interactive Canvas */}
-          <div className="absolute inset-0">
-            <SplineScene
-              scene="https://prod.spline.design/kZDDjO5HuC9GJUM2/scene.splinecode"
-              className="w-full h-full"
-            />
-          </div>
-
-          {/* Interactive Hint Pill */}
-          <div className="relative z-10 m-4 p-2 px-3 rounded-lg bg-slate-900/80 backdrop-blur-md border border-slate-700/60 text-[11px] font-mono text-slate-300 flex items-center justify-between pointer-events-none">
-            <span className="flex items-center gap-1.5 text-cyan-400">
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
-              SPLINE 3D SENTINEL
-            </span>
-            <span className="text-slate-400">Click & Drag to Rotate</span>
-          </div>
+        {/* Right Column: Local CCEP Gate Topology Visualizer */}
+        <div className="lg:col-span-5 h-[320px] md:h-[380px] w-full relative rounded-2xl overflow-hidden border border-slate-800/60">
+          <SplineScene
+            className="w-full h-full"
+            threshold={threshold}
+            decisionCount={activeDecisionsCount}
+            modeLabel={modeLabel}
+          />
         </div>
       </div>
     </div>

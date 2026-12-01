@@ -58,7 +58,7 @@ export default function MergeGatePage() {
                   disabled={disabled}
                   className="text-primary"
                 />
-                Live GitHub PR (akshatraikar11/NexAgent)
+                Live GitHub PR (Configured Repo)
               </label>
             </div>
 

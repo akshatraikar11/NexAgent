@@ -10,26 +10,29 @@ let workersRegistered = false;
  * Registers workers for the in-memory priority queue scheduler.
  * Safe to call multiple times (idempotent).
  */
-export function bootstrapQueueWorkers(): void {
-  if (workersRegistered) return;
-  workersRegistered = true;
+export function bootstrapQueueWorkers(options?: { reloadFromDb?: boolean }): void {
+  if (!workersRegistered) {
+    workersRegistered = true;
 
-  logger.info('[QUEUE-BOOTSTRAP] Registering pipeline priority queue worker');
-  pipelineQueue.registerWorker(async (job) => {
-    const steps = getPipelineSteps(job.pipelineType as PipelineType);
-    const metaBackoff = job.data.metadata?.backoffBaseMs;
-    const backoffBaseMs =
-      typeof metaBackoff === 'number' && Number.isFinite(metaBackoff)
-        ? metaBackoff
-        : undefined;
-    await runPipeline(steps, job.data, {
-      rethrowOnFailure: true,
-      ...(backoffBaseMs !== undefined ? { backoffBaseMs } : {}),
+    logger.info('[QUEUE-BOOTSTRAP] Registering pipeline priority queue worker');
+    pipelineQueue.registerWorker(async (job) => {
+      const steps = getPipelineSteps(job.pipelineType as PipelineType);
+      const metaBackoff = job.data.metadata?.backoffBaseMs;
+      const backoffBaseMs =
+        typeof metaBackoff === 'number' && Number.isFinite(metaBackoff)
+          ? metaBackoff
+          : undefined;
+      await runPipeline(steps, job.data, {
+        rethrowOnFailure: true,
+        ...(backoffBaseMs !== undefined ? { backoffBaseMs } : {}),
+      });
     });
-  });
+  }
 
-  // Reload persistent pending and running jobs from DB
-  pipelineQueue.reloadPendingJobs().catch((err) => {
-    logger.warn({ err: err?.message }, '[QUEUE-BOOTSTRAP] Could not reload pending jobs on startup');
-  });
+  if (options?.reloadFromDb) {
+    // Reload persistent pending, running, and dead-letter jobs from DB on server startup
+    pipelineQueue.reloadPendingJobs().catch((err) => {
+      logger.warn({ err: err?.message }, '[QUEUE-BOOTSTRAP] Could not reload pending jobs on startup');
+    });
+  }
 }

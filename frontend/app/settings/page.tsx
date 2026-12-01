@@ -9,6 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { api, type Settings } from "@/lib/api";
 import { Save, RotateCcw, Radio, CheckCircle2, Copy } from "lucide-react";
 
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+
 export default function SettingsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loading, setLoading] = useState(true);
@@ -132,13 +134,13 @@ export default function SettingsPage() {
                     <p className="text-[11px] text-muted-foreground">Auto-triggers MergeGate on PRs & CI Triage on test failures.</p>
                     <div className="flex items-center gap-1.5 pt-1">
                       <code className="text-[10px] bg-background/80 px-2 py-1 rounded border border-border flex-1 font-mono truncate">
-                        http://localhost:3001/webhooks/github
+                        {`${API_BASE}/webhooks/github`}
                       </code>
                       <Button
                         size="sm"
                         variant="ghost"
                         className="h-7 w-7 p-0"
-                        onClick={() => copyUrl("http://localhost:3001/webhooks/github", "gh")}
+                        onClick={() => copyUrl(`${API_BASE}/webhooks/github`, "gh")}
                       >
                         {copiedKey === "gh" ? <CheckCircle2 size={13} className="text-emerald-500" /> : <Copy size={13} />}
                       </Button>
@@ -156,13 +158,13 @@ export default function SettingsPage() {
                     <p className="text-[11px] text-muted-foreground">Auto-triggers Incident Response on production exceptions.</p>
                     <div className="flex items-center gap-1.5 pt-1">
                       <code className="text-[10px] bg-background/80 px-2 py-1 rounded border border-border flex-1 font-mono truncate">
-                        http://localhost:3001/webhooks/sentry
+                        {`${API_BASE}/webhooks/sentry`}
                       </code>
                       <Button
                         size="sm"
                         variant="ghost"
                         className="h-7 w-7 p-0"
-                        onClick={() => copyUrl("http://localhost:3001/webhooks/sentry", "sentry")}
+                        onClick={() => copyUrl(`${API_BASE}/webhooks/sentry`, "sentry")}
                       >
                         {copiedKey === "sentry" ? <CheckCircle2 size={13} className="text-emerald-500" /> : <Copy size={13} />}
                       </Button>
@@ -180,13 +182,13 @@ export default function SettingsPage() {
                     <p className="text-[11px] text-muted-foreground">Auto-triggers Ticket Triage & Host auto-remediation on new issues.</p>
                     <div className="flex items-center gap-1.5 pt-1">
                       <code className="text-[10px] bg-background/80 px-2 py-1 rounded border border-border flex-1 font-mono truncate">
-                        http://localhost:3001/webhooks/jira
+                        {`${API_BASE}/webhooks/jira`}
                       </code>
                       <Button
                         size="sm"
                         variant="ghost"
                         className="h-7 w-7 p-0"
-                        onClick={() => copyUrl("http://localhost:3001/webhooks/jira", "jira")}
+                        onClick={() => copyUrl(`${API_BASE}/webhooks/jira`, "jira")}
                       >
                         {copiedKey === "jira" ? <CheckCircle2 size={13} className="text-emerald-500" /> : <Copy size={13} />}
                       </Button>

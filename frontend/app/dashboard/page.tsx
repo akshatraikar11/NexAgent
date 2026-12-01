@@ -49,15 +49,17 @@ export default function DashboardPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  // Decision outcome breakdown
+  // Decision outcome breakdown (count verification failures in escalated totals & track slice)
   const autoResolved = decisions.filter((d) => d.decision === "AUTO_RESOLVE").length;
-  const escalated = decisions.filter((d) => d.decision === "ESCALATE").length;
+  const failedVerif = decisions.filter((d) => d.decision === "AUTO_RESOLVE_FAILED_VERIFICATION").length;
+  const escalated = decisions.filter((d) => d.decision === "ESCALATE").length + failedVerif;
   const pending = decisions.filter((d) => d.decision === "PENDING").length;
 
   const pieData = [
     { name: "Auto Resolved", value: autoResolved },
-    { name: "Escalated", value: escalated },
+    { name: "Escalated", value: decisions.filter((d) => d.decision === "ESCALATE").length },
     { name: "Pending", value: pending },
+    { name: "Verification Failed", value: failedVerif },
   ].filter((d) => d.value > 0);
 
   // Category override rates
@@ -260,7 +262,17 @@ export default function DashboardPage() {
                       </div>
                       <div className="flex items-center gap-2 shrink-0 ml-2">
                         <span className="text-xs text-muted-foreground tabular-nums">{d.ccepScore.toFixed(3)}</span>
-                        <Badge variant={d.decision === "AUTO_RESOLVE" ? "success" : d.decision === "ESCALATE" ? "warning" : "outline"}>
+                        <Badge
+                          variant={
+                            d.decision === "AUTO_RESOLVE"
+                              ? "success"
+                              : d.decision === "AUTO_RESOLVE_FAILED_VERIFICATION"
+                                ? "destructive"
+                                : d.decision === "ESCALATE"
+                                  ? "warning"
+                                  : "outline"
+                          }
+                        >
                           {d.decision}
                         </Badge>
                       </div>

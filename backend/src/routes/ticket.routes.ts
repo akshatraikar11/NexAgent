@@ -2,13 +2,9 @@ import { Router, Response } from 'express';
 import { prisma } from '../db/client.js';
 import { CreateTicketInputSchema } from '../schemas/ticket.schema.js';
 import { authenticateJWT, AuthenticatedRequest } from '../middleware/auth.js';
+import { slaHoursForPriority } from './sla.routes.js';
 
 export const ticketRouter = Router();
-
-const SLA_HOURS: Record<string, number> = {
-  P1: 1, P2: 4, P3: 8, P4: 24,
-  CRITICAL: 1, HIGH: 4, MEDIUM: 8, LOW: 24,
-};
 
 ticketRouter.post('/', authenticateJWT, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
@@ -28,9 +24,9 @@ ticketRouter.post('/', authenticateJWT, async (req: AuthenticatedRequest, res: R
       },
     });
 
-    // Auto-create SLA record based on ticket priority
+    // Auto-create SLA record based on DB SLAPolicy (or default priority SLA hours)
     const priority = ticket.priority || 'MEDIUM';
-    const slaHours = SLA_HOURS[priority.toUpperCase()] ?? 8;
+    const slaHours = await slaHoursForPriority(priority);
     const slaBreachAt = new Date(ticket.createdAt.getTime() + slaHours * 60 * 60 * 1000);
     await prisma.ticketSLA.create({
       data: { ticketId: ticket.id, priority, slaHours, slaBreachAt },

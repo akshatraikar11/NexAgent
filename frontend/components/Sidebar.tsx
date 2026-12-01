@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useLayoutEffect } from "react";
+import { useRef, useLayoutEffect, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
+import { api, type HealthStatus } from "@/lib/api";
 
 type NavEntry =
   | { href: string; label: string; icon: React.ElementType; separator?: undefined }
@@ -47,6 +48,30 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const navRef = useRef<HTMLElement>(null);
+  const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [reachable, setReachable] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const check = () => {
+      api.health()
+        .then((h) => {
+          if (active) {
+            setHealth(h);
+            setReachable(true);
+          }
+        })
+        .catch(() => {
+          if (active) setReachable(false);
+        });
+    };
+    check();
+    const id = setInterval(check, 30_000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, []);
 
   // Restore scroll position after client route change
   useLayoutEffect(() => {
@@ -91,14 +116,29 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
           )}
         </div>
 
-        {/* Status indicator */}
-        <div className="mt-3.5 px-2.5 py-1.5 rounded-lg bg-emerald-50/80 border border-emerald-200/60 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 glow-pulse" />
-            <span className="text-[10px] font-mono font-medium text-emerald-800">SENTINEL ONLINE</span>
-          </div>
-          <span className="text-[10px] font-mono text-emerald-700 font-semibold">99.98%</span>
-        </div>
+        {/* Live status indicator from GET /health */}
+        {(() => {
+          const isUp = reachable && health?.db !== false;
+          const isDegraded = reachable && health?.db === false;
+          const bgClass = isUp
+            ? "bg-emerald-50/80 border-emerald-200/60"
+            : isDegraded
+              ? "bg-amber-50/80 border-amber-200/60"
+              : "bg-slate-100/80 border-slate-200";
+          const dotClass = isUp ? "bg-emerald-500 glow-pulse" : isDegraded ? "bg-amber-500" : "bg-rose-500";
+          const textClass = isUp ? "text-emerald-800" : isDegraded ? "text-amber-800" : "text-slate-600";
+          const label = reachable === null ? "CHECKING..." : isUp ? "ENGINE ONLINE" : isDegraded ? "DB DEGRADED" : "OFFLINE";
+          const rightLabel = health ? `v${health.version}` : "—";
+          return (
+            <div className={`mt-3.5 px-2.5 py-1.5 rounded-lg border flex items-center justify-between ${bgClass}`}>
+              <div className="flex items-center gap-2">
+                <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
+                <span className={`text-[10px] font-mono font-medium ${textClass}`}>{label}</span>
+              </div>
+              <span className={`text-[10px] font-mono font-semibold ${textClass}`}>{rightLabel}</span>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Navigation Links */}

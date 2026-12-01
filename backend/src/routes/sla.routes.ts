@@ -9,24 +9,56 @@
  * PATCH /sla/tickets/:ticketId/resolve — mark ticket SLA resolved
  */
 import { Router, Response } from 'express';
-import { prisma } from '../db/client.js';
-import { authenticateJWT, AuthenticatedRequest } from '../middleware/auth.js';
+import { z } from 'zod';
+import { prisma, isDatabaseConnected } from '../db/client.js';
+import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 export const slaRouter = Router();
 
-// SLA hours by priority
-const SLA_HOURS: Record<string, number> = {
+// Default SLA hours by priority (overridden by SLAPolicy table when configured)
+export const DEFAULT_SLA_HOURS: Record<string, number> = {
   P1: 1, P2: 4, P3: 8, P4: 24,
   CRITICAL: 1, HIGH: 4, MEDIUM: 8, LOW: 24,
 };
 
-function slaHoursForPriority(priority: string): number {
-  return SLA_HOURS[priority.toUpperCase()] ?? 8;
+const PRIORITY_ALIAS: Record<string, string> = {
+  CRITICAL: 'P1',
+  HIGH: 'P2',
+  MEDIUM: 'P3',
+  LOW: 'P4',
+};
+
+export const UpdateSLAPolicySchema = z.object({
+  P1: z.number().finite().positive().max(720),
+  P2: z.number().finite().positive().max(720),
+  P3: z.number().finite().positive().max(720),
+  P4: z.number().finite().positive().max(720),
+});
+
+export async function slaHoursForPriority(priority: string): Promise<number> {
+  const upper = priority.toUpperCase();
+  const canonical = PRIORITY_ALIAS[upper] ?? upper;
+  try {
+    if (await isDatabaseConnected()) {
+      const row = await prisma.sLAPolicy.findFirst({
+        where: { priority: { in: [upper, canonical] } },
+      });
+      if (row && Number.isFinite(row.slaHours) && row.slaHours > 0) {
+        return row.slaHours;
+      }
+    }
+  } catch {
+    // Fall back to defaults cleanly if DB unavailable
+  }
+  return DEFAULT_SLA_HOURS[upper] ?? DEFAULT_SLA_HOURS[canonical] ?? 8;
 }
 
-function computeBreachAt(priority: string, createdAt: Date): Date {
-  const hours = slaHoursForPriority(priority);
-  return new Date(createdAt.getTime() + hours * 60 * 60 * 1000);
+async function computeBreachAt(priority: string, createdAt: Date): Promise<{ slaHours: number; slaBreachAt: Date }> {
+  const slaHours = await slaHoursForPriority(priority);
+  return {
+    slaHours,
+    slaBreachAt: new Date(createdAt.getTime() + slaHours * 60 * 60 * 1000),
+  };
 }
 
 function slaStatus(breachAt: Date, resolvedAt: Date | null): 'ON_TRACK' | 'AT_RISK' | 'BREACHED' {
@@ -112,6 +144,34 @@ slaRouter.get('/policy', authenticateJWT, async (req: AuthenticatedRequest, res:
   } catch (err) { next(err); }
 });
 
+// PUT /sla/policy — persist P1..P4 SLA target hours (and sync CRITICAL/HIGH/MEDIUM/LOW aliases)
+slaRouter.put('/policy', authenticateJWT, requireRole('ADMIN'), async (req: AuthenticatedRequest, res: Response, next) => {
+  try {
+    const input = UpdateSLAPolicySchema.parse(req.body);
+    const definitions: Array<{ priority: string; slaHours: number; description: string }> = [
+      { priority: 'P1', slaHours: input.P1, description: 'Critical / Production outage' },
+      { priority: 'CRITICAL', slaHours: input.P1, description: 'Critical / Production outage' },
+      { priority: 'P2', slaHours: input.P2, description: 'High / Significant user impact' },
+      { priority: 'HIGH', slaHours: input.P2, description: 'High / Significant user impact' },
+      { priority: 'P3', slaHours: input.P3, description: 'Medium / Moderate impact' },
+      { priority: 'MEDIUM', slaHours: input.P3, description: 'Medium / Moderate impact' },
+      { priority: 'P4', slaHours: input.P4, description: 'Low / Minor inconvenience' },
+      { priority: 'LOW', slaHours: input.P4, description: 'Low / Minor inconvenience' },
+    ];
+
+    const updated = await prisma.$transaction(
+      definitions.map((entry) =>
+        prisma.sLAPolicy.upsert({
+          where: { priority: entry.priority },
+          update: { slaHours: entry.slaHours, description: entry.description },
+          create: entry,
+        })
+      )
+    );
+    res.json(updated);
+  } catch (err) { next(err); }
+});
+
 // POST /sla/tickets/:ticketId
 slaRouter.post('/tickets/:ticketId', authenticateJWT, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
@@ -120,8 +180,7 @@ slaRouter.post('/tickets/:ticketId', authenticateJWT, async (req: AuthenticatedR
     if (!ticket) { res.status(404).json({ error: 'Ticket not found' }); return; }
 
     const priority = ticket.priority || 'MEDIUM';
-    const slaHours = slaHoursForPriority(priority);
-    const slaBreachAt = computeBreachAt(priority, ticket.createdAt);
+    const { slaHours, slaBreachAt } = await computeBreachAt(priority, ticket.createdAt);
 
     const sla = await prisma.ticketSLA.upsert({
       where: { ticketId },

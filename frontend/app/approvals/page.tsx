@@ -25,7 +25,13 @@ export default function ApprovalsPage() {
     setLoading(true);
     api.decisions.list()
       .then((d) => {
-        setDecisions(d.filter((dec) => dec.decision === "ESCALATE" && (!dec.humanOverrides || dec.humanOverrides.length === 0)));
+        setDecisions(
+          d.filter(
+            (dec) =>
+              (dec.decision === "ESCALATE" || dec.decision === "AUTO_RESOLVE_FAILED_VERIFICATION") &&
+              (!dec.humanOverrides || dec.humanOverrides.length === 0)
+          )
+        );
       })
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
@@ -90,10 +96,13 @@ export default function ApprovalsPage() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-1 flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <AlertTriangle size={14} className="text-amber-500 shrink-0" />
+                      <AlertTriangle size={14} className={dec.decision === "AUTO_RESOLVE_FAILED_VERIFICATION" ? "text-rose-500 shrink-0" : "text-amber-500 shrink-0"} />
                       <p className="text-sm font-medium text-foreground truncate">
                         {dec.ticket?.title ?? `Decision ${dec.id.slice(0, 12)}…`}
                       </p>
+                      {dec.decision === "AUTO_RESOLVE_FAILED_VERIFICATION" && (
+                        <Badge variant="destructive" className="text-[10px]">VERIFICATION FAILED</Badge>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <span className="text-xs text-muted-foreground">CCEP: <span className="text-foreground font-semibold">{dec.ccepScore.toFixed(4)}</span></span>

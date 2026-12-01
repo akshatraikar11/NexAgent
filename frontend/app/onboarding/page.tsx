@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -25,7 +25,14 @@ const DEFAULT_CATEGORIES = [
   { name: "DEPLOYMENT",     description: "Release failures, rollback, configuration errors" },
 ];
 
-const DEFAULT_CCEP = { threshold: 0.34, w1: 0.2562, w2: 0.2260, w3: 0.1677, w4: 0.3502 };
+const DEFAULT_CCEP = { threshold: 0.32, w1: 0.2562, w2: 0.2260, w3: 0.1677, w4: 0.3502 };
+const DEFAULT_REV_MAP: Record<string, number> = {
+  slack_notification: 0.1,
+  jira_comment: 0.3,
+  status_change: 0.5,
+  auto_merge_pr: 0.3,
+  prod_deploy: 1.0,
+};
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -46,12 +53,50 @@ export default function OnboardingPage() {
   const [slaP4, setSlaP4] = useState("24");
 
   // Step 3
+  const [defaults, setDefaults] = useState(DEFAULT_CCEP);
+  const [revMap, setRevMap] = useState<Record<string, number>>(DEFAULT_REV_MAP);
   const [threshold, setThreshold] = useState(String(DEFAULT_CCEP.threshold));
   const [w1, setW1] = useState(String(DEFAULT_CCEP.w1));
   const [w2, setW2] = useState(String(DEFAULT_CCEP.w2));
   const [w3, setW3] = useState(String(DEFAULT_CCEP.w3));
   const [w4, setW4] = useState(String(DEFAULT_CCEP.w4));
   const [done, setDone] = useState(false);
+
+  // Hydrate initial defaults from /settings and /sla/policy
+  useEffect(() => {
+    let active = true;
+    api.settings.get().then((s) => {
+      if (!active) return;
+      const loaded = {
+        threshold: s.ccepThreshold,
+        w1: s.weights.w1,
+        w2: s.weights.w2,
+        w3: s.weights.w3,
+        w4: s.weights.w4,
+      };
+      setDefaults(loaded);
+      setThreshold(String(s.ccepThreshold));
+      setW1(String(s.weights.w1));
+      setW2(String(s.weights.w2));
+      setW3(String(s.weights.w3));
+      setW4(String(s.weights.w4));
+      if (s.reversibilityMap && Object.keys(s.reversibilityMap).length > 0) {
+        setRevMap(s.reversibilityMap);
+      }
+    }).catch(() => {});
+
+    api.sla.policy().then((policies) => {
+      if (!active || !Array.isArray(policies)) return;
+      for (const p of policies) {
+        if (p.priority === "P1") setSlaP1(String(p.slaHours));
+        if (p.priority === "P2") setSlaP2(String(p.slaHours));
+        if (p.priority === "P3") setSlaP3(String(p.slaHours));
+        if (p.priority === "P4") setSlaP4(String(p.slaHours));
+      }
+    }).catch(() => {});
+
+    return () => { active = false; };
+  }, []);
 
   const allCats = [
     ...DEFAULT_CATEGORIES.filter((c) => selectedCats.includes(c.name)),
@@ -78,20 +123,25 @@ export default function OnboardingPage() {
     setSaving(true);
     setError("");
     try {
-      // Create categories
+      // Create categories (ignore already-exists conflicts)
       for (const cat of allCats) {
         await api.categories.create(cat.name, cat.description).catch(() => {});
       }
 
-      // Save CCEP settings
+      // Persist SLA policy hours for P1..P4
+      await api.sla.updatePolicy({
+        P1: parseFloat(slaP1) || 1,
+        P2: parseFloat(slaP2) || 4,
+        P3: parseFloat(slaP3) || 8,
+        P4: parseFloat(slaP4) || 24,
+      });
+
+      // Persist CCEP settings without clobbering server reversibilityMap defaults
       await api.settings.update({
         ccepThreshold: parseFloat(threshold),
         weights: { w1: parseFloat(w1), w2: parseFloat(w2), w3: parseFloat(w3), w4: parseFloat(w4) },
-        reversibilityMap: {
-          slack_notification: 0.1, jira_comment: 0.3,
-          status_change: 0.5, auto_merge_pr: 0.9, prod_deploy: 1.0,
-        },
-      }).catch(() => {});
+        reversibilityMap: revMap,
+      });
 
       setDone(true);
     } catch (e) {
@@ -266,7 +316,7 @@ export default function OnboardingPage() {
             <CardContent className="space-y-4">
               <p className="text-xs text-muted-foreground">
                 Configure the escalation threshold and signal weights. The defaults are fitted by logistic regression
-                on 155 labeled scenarios — you can keep them or adjust for your organization.
+                on the labeled training split — you can keep them or adjust for your organization.
               </p>
 
               {/* Threshold */}
@@ -276,11 +326,11 @@ export default function OnboardingPage() {
                   <span className="text-sm font-bold text-primary">{parseFloat(threshold).toFixed(2)}</span>
                 </div>
                 <p className="text-[10px] text-muted-foreground">If CCEP score ≥ threshold → ESCALATE. Higher = more automation, lower = more human oversight.</p>
-                <input type="range" min="0.3" max="0.9" step="0.05"
+                <input type="range" min="0.1" max="0.9" step="0.02"
                   value={threshold} onChange={(e) => setThreshold(e.target.value)}
                   className="w-full accent-primary" />
                 <div className="flex justify-between text-[10px] text-muted-foreground">
-                  <span>0.3 (conservative)</span><span>0.6 (balanced)</span><span>0.9 (aggressive)</span>
+                  <span>0.10 (conservative)</span><span>0.32 (fitted default)</span><span>0.90 (aggressive)</span>
                 </div>
               </div>
 
@@ -312,11 +362,11 @@ export default function OnboardingPage() {
               <div className="bg-primary/6 border border-primary/15 rounded-xl p-3">
                 <p className="text-xs text-primary font-medium mb-1">Recommended defaults (fitted by logistic regression)</p>
                 <Button variant="outline" size="sm" onClick={() => {
-                  setW1(String(DEFAULT_CCEP.w1)); setW2(String(DEFAULT_CCEP.w2));
-                  setW3(String(DEFAULT_CCEP.w3)); setW4(String(DEFAULT_CCEP.w4));
-                  setThreshold(String(DEFAULT_CCEP.threshold));
+                  setW1(String(defaults.w1)); setW2(String(defaults.w2));
+                  setW3(String(defaults.w3)); setW4(String(defaults.w4));
+                  setThreshold(String(defaults.threshold));
                 }}>
-                  Reset to fitted defaults
+                  Reset to active defaults
                 </Button>
               </div>
             </CardContent>

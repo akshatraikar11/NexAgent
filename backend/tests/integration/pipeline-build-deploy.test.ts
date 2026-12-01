@@ -3,9 +3,11 @@ import { runPipeline } from '../../src/orchestrator/runner.js';
 import { BUILD_DEPLOY_STEPS } from '../../src/pipelines/build-deploy.pipeline.js';
 import { PipelineContext } from '../../src/orchestrator/types.js';
 import { prisma } from '../../src/db/client.js';
+import { invalidatePolicyCache } from '../../src/ccep/policy.js';
 
 describe('Stretch Pipeline 5: Build/Deploy Triage End-to-End Test', () => {
   beforeEach(async () => {
+    invalidatePolicyCache();
     try {
       await prisma.testRunHistory.deleteMany({ where: { kind: 'build' } });
       await prisma.category.updateMany({

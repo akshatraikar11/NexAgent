@@ -191,6 +191,15 @@ export function usePipeline() {
           esRef.current = null;
           return;
         }
+
+        if (evt.stepName === "pipeline" && evt.status === "FAILED") {
+          const payload = evt.data as { error?: string } | undefined;
+          setError(payload?.error || "Pipeline execution failed");
+          setStreaming(false);
+          es.close();
+          esRef.current = null;
+          return;
+        }
       });
 
       // Step 3: When SSE closes → poll for final result

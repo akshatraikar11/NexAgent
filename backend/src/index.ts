@@ -5,6 +5,7 @@ import { warnIfDefaultingToShadow } from './config/mode-banner.js';
 import { logger } from './utils/logger.js';
 import { ensureMCPClients } from './mcp/client-factory.js';
 import { flushLangfuse } from './observability/langfuse.js';
+import { bootstrapQueueWorkers } from './orchestrator/queue/bootstrap.js';
 
 // ── Startup environment validation ───────────────────────────────────────────
 // Refuses to start if critical env vars are missing, insecure, or fail fail-closed rules.
@@ -36,7 +37,9 @@ ensureMCPClients().catch((err) => {
   logger.warn({ err }, 'MCP client initialization skipped');
 });
 
-// ── Start server ──────────────────────────────────────────────────────────────
+// ── Start server & recover persistent queue jobs ────────────────────────────
+bootstrapQueueWorkers({ reloadFromDb: true });
+
 const server = app.listen(config.port, () => {
   logger.info(`NexAgent Backend running on port ${config.port} [${config.nodeEnv}] mockMode=${config.mockMode}`);
 });

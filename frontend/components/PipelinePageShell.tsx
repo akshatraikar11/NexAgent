@@ -13,13 +13,13 @@
  *   />
  */
 
-import { useRef, useEffect, ReactNode } from "react";
+import { useRef, useEffect, useState, ReactNode } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Play, Square, Clock, Terminal } from "lucide-react";
 import { usePipeline, type StepState } from "@/lib/usePipeline";
-import type { RunPipelinePayload } from "@/lib/api";
+import { api, type RunPipelinePayload, type HealthStatus } from "@/lib/api";
 
 const STATUS_CONFIG: Record<string, { color: string; dotColor: string; terminalClass: string }> = {
   STARTED:   { color: "text-blue-500",    dotColor: "bg-blue-500",    terminalClass: "terminal-line-started" },
@@ -43,6 +43,11 @@ interface Props {
 export function PipelinePageShell({ title, icon, description, controls, buildPayload, decisionLabel }: Props) {
   const { run, stop, streaming, steps, rawLog, result, error } = usePipeline();
   const terminalBodyRef = useRef<HTMLDivElement>(null);
+  const [health, setHealth] = useState<HealthStatus | null>(null);
+
+  useEffect(() => {
+    api.health().then(setHealth).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (terminalBodyRef.current) {
@@ -107,10 +112,16 @@ export function PipelinePageShell({ title, icon, description, controls, buildPay
                         <div>
                           <div className="flex items-center gap-1.5">
                             <p className="text-sm font-mono font-medium text-foreground">{s.stepName}</p>
-                            {(s.stepName === "generate_response" || s.stepName === "generate_plan" || s.stepName === "dual_llm_consensus" || s.stepName === "analyze_logs") && (
-                              <span className="text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-                                MOCK LLM
-                              </span>
+                            {(s.stepName === "generate_response" || s.stepName === "generate_plan" || s.stepName === "dual_llm_consensus" || s.stepName === "analyze_failure" || s.stepName === "classify_error" || s.stepName === "assess_risk") && (
+                              (result ? result.isMockLLM !== false : health?.mockMode) ? (
+                                <span className="text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                                  MOCK LLM
+                                </span>
+                              ) : health ? (
+                                <span className="text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 border border-emerald-500/30">
+                                  LIVE LLM
+                                </span>
+                              ) : null
                             )}
                           </div>
                           <p className="text-[11px] text-muted-foreground">{new Date(s.timestamp).toLocaleTimeString()}</p>
@@ -140,8 +151,18 @@ export function PipelinePageShell({ title, icon, description, controls, buildPay
               <div className="space-y-3 animate-fade-in">
                 <div className="flex justify-between items-center">
                   <span className="text-sm text-muted-foreground">Decision</span>
-                  <Badge variant={result.decision === "AUTO_RESOLVE" ? "success" : "warning"}>
-                    {labelFor(result.decision)}
+                  <Badge
+                    variant={
+                      result.decision === "AUTO_RESOLVE"
+                        ? "success"
+                        : result.decision === "AUTO_RESOLVE_FAILED_VERIFICATION"
+                          ? "destructive"
+                          : "warning"
+                    }
+                  >
+                    {result.decision === "AUTO_RESOLVE_FAILED_VERIFICATION"
+                      ? "VERIFICATION FAILED — ESCALATED"
+                      : labelFor(result.decision)}
                   </Badge>
                 </div>
                 <div className="flex justify-between items-center">
@@ -172,7 +193,7 @@ export function PipelinePageShell({ title, icon, description, controls, buildPay
                 </div>
                   {/* Visual score bar */}
                   {(() => {
-                    const activeThreshold = result.threshold ?? 0.34;
+                    const activeThreshold = result.threshold ?? 0.32;
                     return (
                       <div className="space-y-1.5 pt-1">
                         <div className="flex justify-between text-xs text-muted-foreground">

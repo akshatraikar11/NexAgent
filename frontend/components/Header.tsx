@@ -65,7 +65,11 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
   // States
   const [unread, setUnread] = useState(0);
   const [scrolled, setScrolled] = useState(false);
-  const [latencyMs, setLatencyMs] = useState(12);
+  const [latencyMs, setLatencyMs] = useState<number | null>(null);
+  const [modeBadge, setModeBadge] = useState<{ label: string; style: string }>({
+    label: "CHECKING",
+    style: "bg-slate-100 text-slate-600 border-slate-200",
+  });
 
   // Search Palette State
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
@@ -80,15 +84,23 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
   const notifRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Measure actual SSE/API latency periodically
+  // Measure actual API latency & operating mode from /health
   const pingHealth = useCallback(async () => {
     try {
       const t0 = performance.now();
-      await fetch("http://localhost:3001/health", { cache: "no-store" });
-      const duration = Math.max(4, Math.round(performance.now() - t0));
+      const h = await api.health();
+      const duration = Math.max(1, Math.round(performance.now() - t0));
       setLatencyMs(duration);
+      if (h.mockMode) {
+        setModeBadge({ label: "MOCK", style: "bg-amber-50 text-amber-700 border-amber-200" });
+      } else if (h.executionMode === "shadow") {
+        setModeBadge({ label: "SHADOW", style: "bg-indigo-50 text-indigo-700 border-indigo-200" });
+      } else {
+        setModeBadge({ label: "AUTO", style: "bg-emerald-50 text-emerald-700 border-emerald-200" });
+      }
     } catch {
-      // Keep previous
+      setLatencyMs(null);
+      setModeBadge({ label: "OFFLINE", style: "bg-rose-50 text-rose-700 border-rose-200" });
     }
   }, []);
 
@@ -216,8 +228,8 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-base font-bold text-slate-900 tracking-tight font-display">{page.title}</h1>
-              <span className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-mono rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-medium">
-                LIVE
+              <span className={`hidden sm:inline-block px-2 py-0.5 text-[10px] font-mono rounded-full border font-semibold ${modeBadge.style}`}>
+                {modeBadge.label}
               </span>
             </div>
             <p className="text-xs text-slate-500 hidden sm:block font-sans">{page.sub}</p>
@@ -238,14 +250,14 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
             </kbd>
           </button>
 
-          {/* Live SSE / Health Latency Indicator */}
+          {/* Live API Latency Indicator */}
           <div
             className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-full px-3 py-1 cursor-default select-none transition-all hover:bg-emerald-100/60"
-            title="Real-time SSE Event Stream & Heartbeat"
+            title="Live Backend /health Latency"
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 glow-pulse" />
+            <span className={`w-1.5 h-1.5 rounded-full ${latencyMs !== null ? "bg-emerald-500 glow-pulse" : "bg-rose-500"}`} />
             <span className="text-[11px] font-mono font-semibold text-emerald-800 tabular-nums">
-              {latencyMs}ms SSE
+              {latencyMs !== null ? `${latencyMs}ms API` : "offline"}
             </span>
           </div>
 

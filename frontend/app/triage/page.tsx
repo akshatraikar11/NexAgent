@@ -118,7 +118,7 @@ export default function TriagePage() {
                   className="text-primary"
                 />
                 <Radio size={12} className="animate-pulse" />
-                Live Jira Cloud Issue / Custom Ticket Input (akshatraikar11.atlassian.net)
+                Live Jira Cloud Issue / Custom Ticket Input
               </label>
             </div>
 
@@ -299,8 +299,20 @@ export default function TriagePage() {
                 <div className="space-y-3 animate-fade-in">
                   <div className="flex justify-between items-center">
                     <span className="text-sm text-muted-foreground">Decision</span>
-                    <Badge variant={result.decision === "AUTO_RESOLVE" ? "success" : "warning"}>
-                      {result.decision === "AUTO_RESOLVE" ? "🟢 AUTO-RESOLVED" : "🚨 ESCALATE TO HUMAN"}
+                    <Badge
+                      variant={
+                        result.decision === "AUTO_RESOLVE"
+                          ? "success"
+                          : result.decision === "AUTO_RESOLVE_FAILED_VERIFICATION"
+                            ? "destructive"
+                            : "warning"
+                      }
+                    >
+                      {result.decision === "AUTO_RESOLVE"
+                        ? "AUTO-RESOLVED"
+                        : result.decision === "AUTO_RESOLVE_FAILED_VERIFICATION"
+                          ? "VERIFICATION FAILED — ESCALATED"
+                          : "ESCALATE TO HUMAN"}
                     </Badge>
                   </div>
                   <div className="flex justify-between items-center">
@@ -327,7 +339,7 @@ export default function TriagePage() {
                   </div>
                   {/* CCEP score bar */}
                   {(() => {
-                    const activeThreshold = result.threshold ?? 0.34;
+                    const activeThreshold = result.threshold ?? 0.32;
                     return (
                       <div className="space-y-1.5 pt-1">
                         <div className="flex justify-between text-xs text-muted-foreground">
@@ -342,43 +354,62 @@ export default function TriagePage() {
                     );
                   })()}
 
-                  {/* Real Host Remediation Telemetry (shown on laptop execution) */}
-                  {result.liveHostTelemetry && (
-                    <div className="mt-3 p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl space-y-2 animate-scale-in">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-emerald-600 flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                          Live Host Auto-Remediation (Windows 11)
-                        </span>
-                        <span className="text-[10px] font-mono text-emerald-700/80 bg-emerald-500/15 px-2 py-0.5 rounded-full">
-                          {result.liveHostTelemetry.durationMs}ms
-                        </span>
-                      </div>
+                  {/* Host Remediation Telemetry (green only when verification passes; amber/red on failure) */}
+                  {result.liveHostTelemetry && (() => {
+                    const tele = result.liveHostTelemetry;
+                    const verified = Boolean(tele.executed && tele.dnsFlushed && tele.gatewayPing);
+                    const boxBorder = verified
+                      ? "bg-emerald-500/10 border-emerald-500/20"
+                      : "bg-rose-500/10 border-rose-500/30";
+                    const headText = verified ? "text-emerald-600" : "text-rose-600";
+                    const dotColor = verified ? "bg-emerald-500 animate-pulse" : "bg-rose-500";
+                    return (
+                      <div className={`mt-3 p-3 border rounded-2xl space-y-2 animate-scale-in ${boxBorder}`}>
+                        <div className="flex items-center justify-between">
+                          <span className={`text-[11px] font-semibold flex items-center gap-1.5 ${headText}`}>
+                            <span className={`w-2 h-2 rounded-full ${dotColor}`} />
+                            {verified
+                              ? `Host Remediation Verified (${tele.platform})`
+                              : `Host Remediation Failed Verification (${tele.platform})`}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-700 bg-background/80 px-2 py-0.5 rounded-full border border-border/40">
+                            {tele.durationMs}ms
+                          </span>
+                        </div>
 
-                      <div className="grid grid-cols-2 gap-1.5 text-xs">
-                        <div className="bg-background/80 p-1.5 rounded-xl border border-border/30">
-                          <p className="text-[9px] text-muted-foreground uppercase font-mono">VPN (RasMan)</p>
-                          <p className="font-semibold text-emerald-600 text-xs">{result.liveHostTelemetry.serviceStatus}</p>
+                        <div className="grid grid-cols-2 gap-1.5 text-xs">
+                          <div className="bg-background/80 p-1.5 rounded-xl border border-border/30">
+                            <p className="text-[9px] text-muted-foreground uppercase font-mono">Service Status</p>
+                            <p className={`font-semibold text-xs ${verified ? "text-emerald-600" : "text-amber-600"}`}>
+                              {tele.serviceStatus || "unknown"}
+                            </p>
+                          </div>
+                          <div className="bg-background/80 p-1.5 rounded-xl border border-border/30">
+                            <p className="text-[9px] text-muted-foreground uppercase font-mono">DNS Cache</p>
+                            <p className={`font-semibold text-xs ${tele.dnsFlushed ? "text-emerald-600" : "text-rose-600"}`}>
+                              {tele.dnsFlushed ? "Flushed & Refreshed" : "Flush Failed / Skipped"}
+                            </p>
+                          </div>
+                          <div className="bg-background/80 p-1.5 rounded-xl border border-border/30">
+                            <p className="text-[9px] text-muted-foreground uppercase font-mono">Gateway Reachability</p>
+                            <p className={`font-semibold text-xs ${tele.gatewayPing ? "text-emerald-600" : "text-rose-600"}`}>
+                              {tele.gatewayPing ? "Reachable" : "Unreachable"}
+                            </p>
+                          </div>
+                          <div className="bg-background/80 p-1.5 rounded-xl border border-border/30">
+                            <p className="text-[9px] text-muted-foreground uppercase font-mono">Verification Gate</p>
+                            <p className={`font-semibold text-xs ${verified ? "text-emerald-600" : "text-rose-600"}`}>
+                              {verified ? "Passed" : "Escalated"}
+                            </p>
+                          </div>
                         </div>
-                        <div className="bg-background/80 p-1.5 rounded-xl border border-border/30">
-                          <p className="text-[9px] text-muted-foreground uppercase font-mono">DNS Cache</p>
-                          <p className="font-semibold text-emerald-600 text-xs">Purged & Refreshed</p>
-                        </div>
-                        <div className="bg-background/80 p-1.5 rounded-xl border border-border/30">
-                          <p className="text-[9px] text-muted-foreground uppercase font-mono">Gateway Reachability</p>
-                          <p className="font-semibold text-emerald-600 text-xs">Ping 8.8.8.8 OK</p>
-                        </div>
-                        <div className="bg-background/80 p-1.5 rounded-xl border border-border/30">
-                          <p className="text-[9px] text-muted-foreground uppercase font-mono">Reversibility ($w_4$)</p>
-                          <p className="font-semibold text-emerald-600 text-xs">100% Safe (0 Flags)</p>
-                        </div>
-                      </div>
 
-                      <p className="text-[10px] font-mono text-emerald-800/90 dark:text-emerald-300/90 bg-emerald-500/10 p-2 rounded-lg leading-relaxed">
-                        ⚡ {result.liveHostTelemetry.summary}
-                      </p>
-                    </div>
-                  )}
+                        <p className={`text-[10px] font-mono p-2 rounded-lg leading-relaxed ${verified ? "text-emerald-800/90 dark:text-emerald-300/90 bg-emerald-500/10" : "text-rose-800/90 dark:text-rose-300/90 bg-rose-500/10"}`}>
+                          {tele.summary}
+                        </p>
+                      </div>
+                    );
+                  })()}
                 </div>
               ) : streaming ? (
                 <div className="space-y-2">

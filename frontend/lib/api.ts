@@ -169,6 +169,11 @@ export const api = {
     breached: () => request<TicketSLAEntry[]>("/sla/breached"),
     atRisk: () => request<TicketSLAEntry[]>("/sla/at-risk"),
     policy: () => request<SLAPolicy[]>("/sla/policy"),
+    updatePolicy: (body: { P1: number; P2: number; P3: number; P4: number }) =>
+      request<SLAPolicy[]>("/sla/policy", {
+        method: "PUT",
+        body: JSON.stringify(body),
+      }),
   },
 
   // ── Alert Correlation ──────────────────────────────────────────────────────
@@ -275,6 +280,7 @@ export interface Category {
 }
 
 export interface Settings {
+  version?: number;
   ccepThreshold: number;
   weights: { w1: number; w2: number; w3: number; w4: number };
   reversibilityMap: Record<string, number>;
@@ -380,9 +386,14 @@ export interface SSEEvent {
 
 export interface HealthStatus {
   status: string;
-  system: string;
+  system?: string;
   version: string;
+  db?: boolean;
+  kb?: "chroma" | "fallback";
   mockMode: boolean;
+  executionMode?: string;
+  queueDepth?: number;
+  dlqDepth?: number;
   timestamp: string;
   services?: {
     database: string;

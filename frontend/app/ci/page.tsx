@@ -58,7 +58,7 @@ export default function CITriagePage() {
                   disabled={disabled}
                   className="text-primary"
                 />
-                Live GitHub Actions Run (akshatraikar11/NexAgent)
+                Live GitHub Actions Run (Configured Repo)
               </label>
             </div>
 
