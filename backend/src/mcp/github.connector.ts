@@ -1,5 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { getMCPClient } from './client-factory.js';
+import { classifyHttpError, classifyNetworkError } from '../utils/http-retry.js';
 import {
   GitHubCIRunMock,
   GitHubPRMock,
@@ -121,19 +122,21 @@ export class GitHubMCPConnector {
 
   public async retryFailedTests(runId: string): Promise<{ success: boolean; newRunId: string }> {
     if (this.useRealHttp) {
+      const cleanId = runId.replace(/^RUN-/, '');
       try {
-        const cleanId = runId.replace(/^RUN-/, '');
         const res = await fetch(`https://api.github.com/repos/${this.ghRepo}/actions/runs/${cleanId}/rerun-failed-jobs`, {
           method: 'POST',
           headers: this.ghHeaders(),
           signal: AbortSignal.timeout(10000),
         });
-        if (res.ok) {
-          logger.info(`[MCP-GITHUB] Real HTTP: successfully re-ran failed tests for CI run #${cleanId}`);
-          return { success: true, newRunId: `RUN-${cleanId}-retry` };
+        if (!res.ok) {
+          const body = await res.text().catch(() => '');
+          throw classifyHttpError(res.status, 'GitHub', 'retry_failed_tests', body);
         }
+        logger.info(`[MCP-GITHUB] Real HTTP: successfully re-ran failed tests for CI run #${cleanId}`);
+        return { success: true, newRunId: `RUN-${cleanId}-retry` };
       } catch (err) {
-        logger.warn({ err }, '[MCP-GITHUB] Real HTTP retryFailedTests failed');
+        throw classifyNetworkError(err, 'GitHub', 'retry_failed_tests');
       }
     }
     await this.ensureConnected();
@@ -151,6 +154,44 @@ export class GitHubMCPConnector {
   }
 
   public async blockPR(prNumber: number, reason: string): Promise<{ success: boolean }> {
+    if (this.useRealHttp) {
+      try {
+        const reviewRes = await fetch(`https://api.github.com/repos/${this.ghRepo}/pulls/${prNumber}/reviews`, {
+          method: 'POST',
+          headers: this.ghHeaders(),
+          body: JSON.stringify({
+            event: 'REQUEST_CHANGES',
+            body: `🚫 NexAgent MergeGate blocked auto-merge:\n\n${reason}`,
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+
+        if (reviewRes.ok) {
+          logger.info(`[MCP-GITHUB] Real HTTP: requested changes (blocked) on PR #${prNumber}`);
+          return { success: true };
+        }
+
+        // GitHub forbids REQUEST_CHANGES on your own PR (HTTP 422); fall back to blocking comment + label
+        if (reviewRes.status === 422) {
+          await this.commentOnPR(prNumber, `🚫 **NexAgent MergeGate Blocked PR #${prNumber}**\n\n${reason}`);
+          await fetch(`https://api.github.com/repos/${this.ghRepo}/issues/${prNumber}/labels`, {
+            method: 'POST',
+            headers: this.ghHeaders(),
+            body: JSON.stringify({ labels: ['nexagent-blocked'] }),
+            signal: AbortSignal.timeout(6000),
+          }).catch(() => {});
+          logger.info(`[MCP-GITHUB] Real HTTP: commented block notice on PR #${prNumber}`);
+          return { success: true };
+        }
+
+        const errBody = await reviewRes.text().catch(() => '');
+        throw classifyHttpError(reviewRes.status, 'GitHub', 'block_pr', errBody);
+      } catch (err) {
+        throw classifyNetworkError(err, 'GitHub', 'block_pr');
+      }
+    }
+
+    await this.ensureConnected();
     if (this.useMock) {
       logger.warn('[MCP-GITHUB] Connection failed, using MOCK fallback data');
       return { success: true };
@@ -250,12 +291,15 @@ export class GitHubMCPConnector {
           body: JSON.stringify({ body }),
           signal: AbortSignal.timeout(10000),
         });
-        if (!res.ok) throw new Error(`GitHub comment HTTP ${res.status}`);
+        if (!res.ok) {
+          const errBody = await res.text().catch(() => '');
+          throw classifyHttpError(res.status, 'GitHub', 'comment_on_pr', errBody);
+        }
         const data = await res.json() as { id: number };
         logger.info(`[MCP-GITHUB] Real HTTP: commented on PR #${prNumber}`);
         return { success: true, commentId: String(data.id) };
       } catch (err) {
-        logger.warn({ err }, '[MCP-GITHUB] Real HTTP commentOnPR failed, falling back');
+        throw classifyNetworkError(err, 'GitHub', 'comment_on_pr');
       }
     }
     await this.ensureConnected();
@@ -295,8 +339,8 @@ export class GitHubMCPConnector {
           throw new GitHubMergeConflictError(prNumber, expectedHeadSha, errBody);
         }
         if (!res.ok) {
-          const errBody = await res.text();
-          throw new Error(`GitHub merge HTTP ${res.status}: ${errBody}`);
+          const errBody = await res.text().catch(() => '');
+          throw classifyHttpError(res.status, 'GitHub', 'merge_pr', errBody);
         }
         const data = await res.json() as { sha: string; merged: boolean; message: string };
         logger.info(`[MCP-GITHUB] Real HTTP: successfully merged PR #${prNumber} (sha: ${data.sha})`);
@@ -305,7 +349,7 @@ export class GitHubMCPConnector {
         if (err instanceof GitHubMergeConflictError) {
           throw err;
         }
-        logger.warn({ err }, '[MCP-GITHUB] Real HTTP mergePR failed, falling back to mock');
+        throw classifyNetworkError(err, 'GitHub', 'merge_pr');
       }
     }
     await this.ensureConnected();
@@ -472,19 +516,21 @@ export class GitHubMCPConnector {
 
   public async retryBuild(buildId: string): Promise<{ success: boolean; newBuildId: string }> {
     if (this.useRealHttp) {
+      const cleanId = buildId.replace(/^BUILD-/, '');
       try {
-        const cleanId = buildId.replace(/^BUILD-/, '');
         const res = await fetch(`https://api.github.com/repos/${this.ghRepo}/actions/runs/${cleanId}/rerun-failed-jobs`, {
           method: 'POST',
           headers: this.ghHeaders(),
           signal: AbortSignal.timeout(10000),
         });
-        if (res.ok) {
-          logger.info(`[MCP-GITHUB] Real HTTP: successfully re-ran failed jobs for Action run #${cleanId}`);
-          return { success: true, newBuildId: `RUN-${cleanId}-retry` };
+        if (!res.ok) {
+          const errBody = await res.text().catch(() => '');
+          throw classifyHttpError(res.status, 'GitHub', 'retry_build', errBody);
         }
+        logger.info(`[MCP-GITHUB] Real HTTP: successfully re-ran failed jobs for Action run #${cleanId}`);
+        return { success: true, newBuildId: `RUN-${cleanId}-retry` };
       } catch (err) {
-        logger.warn({ err }, '[MCP-GITHUB] Real HTTP retryBuild failed');
+        throw classifyNetworkError(err, 'GitHub', 'retry_build');
       }
     }
     await this.ensureConnected();

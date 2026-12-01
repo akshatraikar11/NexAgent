@@ -89,6 +89,9 @@ export const config = {
   chromaDbUrl: process.env.CHROMADB_URL || 'http://localhost:8000',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   groqApiKey: process.env.GROQ_API_KEY || '',
+  slackFallbackChannel: process.env.SLACK_FALLBACK_CHANNEL || '',
+  sentryAuthToken: process.env.SENTRY_AUTH_TOKEN || '',
+  sentryBaseUrl: process.env.SENTRY_BASE_URL || 'https://sentry.io',
   langfuse: {
     publicKey: process.env.LANGFUSE_PUBLIC_KEY || '',
     secretKey: process.env.LANGFUSE_SECRET_KEY || '',

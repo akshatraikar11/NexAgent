@@ -81,12 +81,14 @@ export async function generateDualLLMResponse(
       const geminiResult = await geminiModel.generateContent(fullPrompt);
       geminiText = geminiResult.response.text();
       geminiConfidence = parseConfidenceFromText(geminiText, 0.85);
-      groqConfidence = geminiConfidence;
-      calibrated = { calibratedConfidence: geminiConfidence, dualModelAgreed: true };
+      // Single-provider path (GROQ_API_KEY unset): do not fabricate dual-model agreement
+      groqConfidence = 0;
+      cosineSimilarity = 0;
+      calibrated = { calibratedConfidence: geminiConfidence, dualModelAgreed: false };
     }
 
     logger.info(
-      `[LLM-ROUTER] Live dual-check: gemini=${geminiConfidence}, groq=${groqConfidence}, cosine=${cosineSimilarity}, agreed=${calibrated.dualModelAgreed}`
+      `[LLM-ROUTER] Live evaluation (${process.env.GROQ_API_KEY ? 'dual' : 'single-provider Gemini'}): gemini=${geminiConfidence}, groq=${groqConfidence}, cosine=${cosineSimilarity}, agreed=${calibrated.dualModelAgreed}`
     );
 
     return {

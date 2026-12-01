@@ -1,7 +1,55 @@
+import crypto from 'crypto';
 import { ChromaClient, Collection } from 'chromadb';
-import { prisma } from '../db/client.js';
+import { prisma, isDatabaseConnected } from '../db/client.js';
 import { logger } from '../utils/logger.js';
 import { KBMatchItem } from '../orchestrator/types.js';
+
+const KB_STOPWORDS = new Set([
+  'the', 'is', 'are', 'was', 'were', 'for', 'and', 'or', 'to', 'in', 'on', 'of',
+  'with', 'this', 'that', 'from', 'user', 'cannot', 'can', 'not', 'use', 'via',
+]);
+
+function tokenizeForTfIdf(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 2 && !KB_STOPWORDS.has(w))
+    .map((w) => (w.length > 4 ? w.replace(/(ing|ed|es|s)$/i, '') : w));
+}
+
+export function computeTfIdfCosineScore(
+  queryTokens: string[],
+  docTokens: string[],
+  idfMap: Map<string, number>
+): number {
+  if (queryTokens.length === 0 || docTokens.length === 0) return 0;
+
+  const tf = (tokens: string[]) => {
+    const counts = new Map<string, number>();
+    for (const t of tokens) counts.set(t, (counts.get(t) ?? 0) + 1);
+    const vec = new Map<string, number>();
+    let normSq = 0;
+    for (const [term, count] of counts.entries()) {
+      const idf = idfMap.get(term) ?? 1;
+      const weight = (1 + Math.log(count)) * idf;
+      vec.set(term, weight);
+      normSq += weight * weight;
+    }
+    return { vec, norm: Math.sqrt(normSq) };
+  };
+
+  const q = tf(queryTokens);
+  const d = tf(docTokens);
+  if (q.norm === 0 || d.norm === 0) return 0;
+
+  let dot = 0;
+  for (const [term, qWeight] of q.vec.entries()) {
+    const dWeight = d.vec.get(term);
+    if (dWeight !== undefined) dot += qWeight * dWeight;
+  }
+
+  return Number(Math.max(0, Math.min(1, dot / (q.norm * d.norm))).toFixed(4));
+}
 
 export interface IngestSolutionParams {
   ticketId: string;
@@ -81,17 +129,19 @@ export class ChromaKBClient {
 
       // Sync existing non-overridden database KB entries into fallback store
       try {
-        const dbEntries = await prisma.kBEntry.findMany({ where: { isOverridden: false } });
-        for (const entry of dbEntries) {
-          if (!this.fallbackStore.some((e) => e.id === entry.embeddingId)) {
-            this.fallbackStore.push({
-              id: entry.embeddingId,
-              ticketId: entry.sourceTicketId || 'MANUAL',
-              content: entry.content,
-              confidenceAtIngestion: entry.confidenceAtIngestion,
-              timesReused: entry.timesReused,
-              isOverridden: entry.isOverridden,
-            });
+        if (await isDatabaseConnected()) {
+          const dbEntries = await prisma.kBEntry.findMany({ where: { isOverridden: false } });
+          for (const entry of dbEntries) {
+            if (!this.fallbackStore.some((e) => e.id === entry.embeddingId)) {
+              this.fallbackStore.push({
+                id: entry.embeddingId,
+                ticketId: entry.sourceTicketId || 'MANUAL',
+                content: entry.content,
+                confidenceAtIngestion: entry.confidenceAtIngestion,
+                timesReused: entry.timesReused,
+                isOverridden: entry.isOverridden,
+              });
+            }
           }
         }
       } catch {
@@ -148,36 +198,38 @@ export class ChromaKBClient {
       console.warn('[CHROMADB] Server unreachable, using local fallback vector store');
       logger.warn('[CHROMADB] Server unreachable, using local fallback vector store');
       
-      // Multi-keyword token overlap matching for fallback search
-      const queryLower = queryText.toLowerCase();
-      const queryTokens = queryLower.split(/[\s,._\-:;/\\()]+/).filter((t) => t.length > 2);
+      // TF-IDF cosine similarity across active local fallback KB entries (semantic-ish degraded search)
+      const activeEntries = this.fallbackStore.filter((entry) => !entry.isOverridden);
+      const queryTokens = tokenizeForTfIdf(queryText);
+      const docTokenList = activeEntries.map((entry) => ({
+        entry,
+        tokens: tokenizeForTfIdf(entry.content),
+      }));
 
-      const matches = this.fallbackStore
-        .filter((entry) => !entry.isOverridden)
-        .map((entry) => {
-          const contentLower = entry.content.toLowerCase();
-          let matchedTokens = 0;
-          for (const token of queryTokens) {
-            if (contentLower.includes(token)) {
-              matchedTokens++;
-            }
-          }
+      const totalDocs = docTokenList.length + 1;
+      const df = new Map<string, number>();
+      for (const uniqueTerm of new Set(queryTokens)) {
+        df.set(uniqueTerm, (df.get(uniqueTerm) ?? 0) + 1);
+      }
+      for (const { tokens } of docTokenList) {
+        for (const uniqueTerm of new Set(tokens)) {
+          df.set(uniqueTerm, (df.get(uniqueTerm) ?? 0) + 1);
+        }
+      }
+      const idfMap = new Map<string, number>();
+      for (const [term, freq] of df.entries()) {
+        idfMap.set(term, Math.log((totalDocs + 1) / (freq + 1)) + 1);
+      }
 
-          let score = 0.50;
-          if (matchedTokens > 0) {
-            const overlapRatio = matchedTokens / Math.max(1, queryTokens.length);
-            score = Math.min(0.96, Number((0.65 + overlapRatio * 0.30).toFixed(4)));
-          }
-
-          return {
-            id: entry.id,
-            score,
-            content: entry.content,
-            confidenceAtIngestion: entry.confidenceAtIngestion,
-            timesReused: entry.timesReused,
-          };
-        })
-        .sort((a, b) => b.score - a.score)
+      const matches = docTokenList
+        .map(({ entry, tokens }) => ({
+          id: entry.id,
+          score: computeTfIdfCosineScore(queryTokens, tokens, idfMap),
+          content: entry.content,
+          confidenceAtIngestion: entry.confidenceAtIngestion,
+          timesReused: entry.timesReused,
+        }))
+        .sort((a, b) => b.score - a.score || b.confidenceAtIngestion - a.confidenceAtIngestion)
         .slice(0, nResults);
 
       // Increment timesReused counter
@@ -293,20 +345,26 @@ export class ChromaKBClient {
       logger.warn({ err: error }, `[KB QUALITY GATE] Could not query database for ticket ${ticketId}. Proceeding with memory validation.`);
     }
 
-    const kbId = `kb-doc-${Date.now()}`;
+    const kbId = `kb-doc-${crypto.randomUUID()}`;
 
-    // Store in Postgres DB
+    // Store in Postgres DB (resolve valid Ticket FK first to prevent constraint errors on synthetic ticket keys)
     try {
-      await prisma.kBEntry.create({
-        data: {
-          sourceTicketId: ticketId,
-          content: solutionText,
-          embeddingId: kbId,
-          confidenceAtIngestion,
-          timesReused: 0,
-          isOverridden: false,
-        },
-      });
+      if (await isDatabaseConnected()) {
+        const matchedTicket = await prisma.ticket.findFirst({
+          where: { OR: [{ id: ticketId }, { externalId: ticketId }] },
+          select: { id: true },
+        });
+        await prisma.kBEntry.create({
+          data: {
+            sourceTicketId: matchedTicket ? matchedTicket.id : null,
+            content: solutionText,
+            embeddingId: kbId,
+            confidenceAtIngestion,
+            timesReused: 0,
+            isOverridden: false,
+          },
+        });
+      }
     } catch (err) {
       logger.warn({ err }, `[CHROMADB] Could not persist KBEntry to Postgres for ticket: ${ticketId}`);
     }

@@ -9,6 +9,9 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { getMCPClient } from './client-factory.js';
 import { createMockSlackResult, SlackMessageMockResult } from './mock-data/slack.mock.js';
+import { config } from '../config/index.js';
+import { FatalError, RetryableError } from '../orchestrator/errors.js';
+import { classifyHttpError, classifyNetworkError } from '../utils/http-retry.js';
 import { logger } from '../utils/logger.js';
 
 export class SlackMCPConnector {
@@ -20,7 +23,7 @@ export class SlackMCPConnector {
     this.forceFallback = forceFallback;
   }
 
-  private get token(): string | undefined { return process.env.SLACK_BOT_TOKEN; }
+  private get token(): string | undefined { return process.env.SLACK_BOT_TOKEN?.trim() || undefined; }
   private get useRealHttp(): boolean {
     return !this.forceFallback && process.env.MOCK_MODE !== 'true' && !!this.token;
   }
@@ -35,37 +38,70 @@ export class SlackMCPConnector {
     return this.initPromise;
   }
 
+  private async sendSlackHttp(channel: string, text: string): Promise<{ ok: boolean; ts?: string; error?: string }> {
+    const res = await fetch('https://slack.com/api/chat.postMessage', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel, text }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw classifyHttpError(res.status, 'Slack', 'slack_post', body);
+    }
+    return (await res.json()) as { ok: boolean; ts?: string; error?: string };
+  }
+
   public async postMessage(channel: string, text: string): Promise<SlackMessageMockResult> {
     // ── Real Slack Web API ─────────────────────────────────────────────────
     if (this.useRealHttp) {
+      let targetChannel = process.env.SLACK_DEFAULT_CHANNEL?.trim() || (channel.startsWith('#') ? channel.slice(1) : channel);
+      let data: { ok: boolean; ts?: string; error?: string };
+
       try {
-        let targetChannel = process.env.SLACK_DEFAULT_CHANNEL || (channel.startsWith('#') ? channel.slice(1) : channel);
-        let res = await fetch('https://slack.com/api/chat.postMessage', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ channel: targetChannel, text }),
-          signal: AbortSignal.timeout(8000),
-        });
-        let data = await res.json() as { ok: boolean; ts?: string; error?: string };
-        
-        // If specific channel not found, try fallback channel
-        if (!data.ok && data.error === 'channel_not_found' && targetChannel !== 'all-akshat' && targetChannel !== 'general') {
-          logger.warn(`[MCP-SLACK] Channel "${targetChannel}" not found, retrying with fallback channel "all-akshat"`);
-          res = await fetch('https://slack.com/api/chat.postMessage', {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ channel: 'all-akshat', text }),
-            signal: AbortSignal.timeout(8000),
-          });
-          data = await res.json() as { ok: boolean; ts?: string; error?: string };
+        data = await this.sendSlackHttp(targetChannel, text);
+      } catch (err) {
+        throw classifyNetworkError(err, 'Slack', 'slack_post');
+      }
+
+      if (!data.ok && data.error === 'channel_not_found') {
+        const rawFallback = process.env.SLACK_FALLBACK_CHANNEL ?? config.slackFallbackChannel;
+        const fallbackChannel = rawFallback.trim().replace(/^#/, '');
+        if (!fallbackChannel || fallbackChannel === targetChannel) {
+          throw new FatalError(
+            `Slack channel "${targetChannel}" not found and SLACK_FALLBACK_CHANNEL is unset`,
+            'slack_post'
+          );
         }
 
-        if (!data.ok) throw new Error(`Slack API error: ${data.error}`);
-        logger.info(`[MCP-SLACK] Real HTTP: posted to ${targetChannel} (ts=${data.ts})`);
-        return createMockSlackResult(targetChannel, text);
-      } catch (err) {
-        logger.warn({ err }, '[MCP-SLACK] Real HTTP failed, falling back');
+        logger.warn(`[MCP-SLACK] Channel "${targetChannel}" not found, retrying with configured SLACK_FALLBACK_CHANNEL="${fallbackChannel}"`);
+        try {
+          data = await this.sendSlackHttp(fallbackChannel, text);
+        } catch (err) {
+          throw classifyNetworkError(err, 'Slack', 'slack_post');
+        }
+
+        if (!data.ok) {
+          throw new FatalError(
+            `Slack fallback channel "${fallbackChannel}" failed: ${data.error || 'unknown_error'}`,
+            'slack_post'
+          );
+        }
+        targetChannel = fallbackChannel;
+      } else if (!data.ok) {
+        if (data.error === 'ratelimited' || data.error === 'internal_error' || data.error === 'service_unavailable') {
+          throw new RetryableError(`Slack API transient error: ${data.error}`, 'slack_post');
+        }
+        throw new FatalError(`Slack API error: ${data.error || 'unknown_error'}`, 'slack_post');
       }
+
+      logger.info(`[MCP-SLACK] Real HTTP: posted to ${targetChannel} (ts=${data.ts})`);
+      return {
+        ok: true,
+        channel: targetChannel,
+        ts: data.ts ?? String(Date.now()),
+        message: text,
+      };
     }
 
     // ── MCP stdio ──────────────────────────────────────────────────────────

@@ -338,6 +338,7 @@ export async function runPipeline(
           failedAtStep: failedStepName,
         },
       });
+      sseManager.scheduleCleanup(runId);
 
       if (options.rethrowOnFailure) {
         throw err instanceof Error ? err : new Error(errorMessage);
@@ -382,6 +383,7 @@ export async function runPipeline(
         (context.stepResults?.['execute_or_escalate'] as { liveHostTelemetry?: unknown })?.liveHostTelemetry,
     },
   });
+  sseManager.scheduleCleanup(runId);
 
   return context;
 }

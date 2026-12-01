@@ -9,6 +9,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { getMCPClient } from './client-factory.js';
 import { MOCK_JIRA_ISSUES, MOCK_JIRA_DEFAULT_ISSUE, JiraIssueMock } from './mock-data/jira.mock.js';
+import { classifyHttpError, classifyNetworkError } from '../utils/http-retry.js';
 import { logger } from '../utils/logger.js';
 
 export class JiraMCPConnector {
@@ -125,12 +126,15 @@ export class JiraMCPConnector {
           body: JSON.stringify({ body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: commentBody }] }] } }),
           signal: AbortSignal.timeout(8000),
         });
-        if (!res.ok) throw new Error(`Jira comment HTTP ${res.status}`);
+        if (!res.ok) {
+          const errBody = await res.text().catch(() => '');
+          throw classifyHttpError(res.status, 'Jira', 'create_comment', errBody);
+        }
         const data = await res.json() as { id: string };
         logger.info(`[MCP-JIRA] Real HTTP: posted comment ${data.id} on ${issueKey}`);
         return { success: true, commentId: data.id };
       } catch (err) {
-        logger.warn({ err }, '[MCP-JIRA] Real HTTP comment failed, falling back');
+        throw classifyNetworkError(err, 'Jira', 'create_comment');
       }
     }
 
