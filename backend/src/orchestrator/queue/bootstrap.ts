@@ -17,7 +17,15 @@ export function bootstrapQueueWorkers(): void {
   logger.info('[QUEUE-BOOTSTRAP] Registering pipeline priority queue worker');
   pipelineQueue.registerWorker(async (job) => {
     const steps = getPipelineSteps(job.pipelineType as PipelineType);
-    await runPipeline(steps, job.data);
+    const metaBackoff = job.data.metadata?.backoffBaseMs;
+    const backoffBaseMs =
+      typeof metaBackoff === 'number' && Number.isFinite(metaBackoff)
+        ? metaBackoff
+        : undefined;
+    await runPipeline(steps, job.data, {
+      rethrowOnFailure: true,
+      ...(backoffBaseMs !== undefined ? { backoffBaseMs } : {}),
+    });
   });
 
   // Reload persistent pending and running jobs from DB

@@ -47,6 +47,8 @@ export class PipelineQueueService extends EventEmitter {
   private dlq: DLQRecord[] = [];
   private concurrency = 3;
   private activeWorkers = 0;
+  private paused = false;
+  private timers = new Set<NodeJS.Timeout>();
   private workerProcessor?: JobProcessor;
   private dbWarningLogged = false;
 
@@ -86,19 +88,40 @@ export class PipelineQueueService extends EventEmitter {
   }
 
   /**
-   * Reload PENDING or previously RUNNING jobs from PostgreSQL into in-memory heap on startup
+   * Reload PENDING, RUNNING, and DEAD_LETTER jobs from PostgreSQL on startup
    */
   async reloadPendingJobs(): Promise<number> {
     return (
       (await this.safeDbOperation(async () => {
-        const jobs = await prisma.queueJob.findMany({
-          where: {
-            status: { in: ['PENDING', 'RUNNING'] },
-          },
-          orderBy: [{ priority: 'asc' }, { runAt: 'asc' }],
-        });
+        const [jobs, dlqJobs] = await Promise.all([
+          prisma.queueJob.findMany({
+            where: {
+              status: { in: ['PENDING', 'RUNNING'] },
+            },
+            orderBy: [{ priority: 'asc' }, { runAt: 'asc' }],
+          }),
+          prisma.queueJob.findMany({
+            where: { status: 'DEAD_LETTER' },
+            orderBy: { updatedAt: 'desc' },
+          }),
+        ]);
 
+        for (const dlqRow of dlqJobs) {
+          if (!this.dlq.some((d) => d.jobId === dlqRow.id)) {
+            this.dlq.push({
+              jobId: dlqRow.id,
+              pipelineType: dlqRow.pipelineType,
+              data: dlqRow.payload as any,
+              failedReason: dlqRow.lastError || 'Unknown',
+              totalAttempts: dlqRow.attempts,
+              escalatedToDLQAt: dlqRow.updatedAt.toISOString(),
+            });
+          }
+        }
+
+        const now = Date.now();
         let reloaded = 0;
+        let readyImmediately = 0;
         for (const record of jobs) {
           const job: QueueJob = {
             id: record.id,
@@ -110,13 +133,27 @@ export class PipelineQueueService extends EventEmitter {
             backoffBaseMs: 50,
             createdAt: record.createdAt.toISOString(),
           };
-          this.heap.push(job);
+          const delayMs = record.runAt.getTime() - now;
+          if (delayMs > 0) {
+            const timer = setTimeout(() => {
+              this.timers.delete(timer);
+              this.heap.push(job);
+              this.processNext();
+            }, delayMs);
+            timer.unref?.();
+            this.timers.add(timer);
+          } else {
+            this.heap.push(job);
+            readyImmediately++;
+          }
           reloaded++;
         }
 
         if (reloaded > 0) {
-          logger.info({ count: reloaded }, '[QUEUE] Successfully reloaded persistent pending/running jobs from database');
-          this.processNext();
+          logger.info({ count: reloaded, readyImmediately }, '[QUEUE] Reloaded persistent jobs from database');
+          if (readyImmediately > 0) {
+            this.processNext();
+          }
         }
         return reloaded;
       })) ?? 0
@@ -166,8 +203,10 @@ export class PipelineQueueService extends EventEmitter {
         update: {
           pipelineType: pipelineType as any,
           priority: job.priority,
+          attempts: 0,
           status: 'PENDING',
           payload: context as any,
+          runAt: new Date(job.createdAt),
         },
       });
     });
@@ -182,11 +221,24 @@ export class PipelineQueueService extends EventEmitter {
     return job;
   }
 
+  /** Pause dequeuing new jobs (used for controlled queue ordering / maintenance). */
+  pauseProcessing(): void {
+    this.paused = true;
+  }
+
+  /** Resume dequeuing jobs immediately respecting min-heap priorities. */
+  resumeProcessing(): void {
+    this.paused = false;
+    while (this.activeWorkers < this.concurrency && !this.heap.isEmpty()) {
+      void this.processNext();
+    }
+  }
+
   /**
    * Process next jobs respecting concurrency limits using O(log N) MinHeap pop
    */
   private async processNext(): Promise<void> {
-    if (this.activeWorkers >= this.concurrency || this.heap.isEmpty()) {
+    if (this.paused || this.activeWorkers >= this.concurrency || this.heap.isEmpty()) {
       return;
     }
 
@@ -262,11 +314,14 @@ export class PipelineQueueService extends EventEmitter {
 
       this.emit('job:retry_scheduled', { jobId: job.id, attempt: job.attempts, retryDelay });
 
-      setTimeout(() => {
+      const retryTimer = setTimeout(() => {
+        this.timers.delete(retryTimer);
         // Re-insert into min-heap with its original priority
         this.heap.push(job);
         this.processNext();
       }, retryDelay);
+      retryTimer.unref?.();
+      this.timers.add(retryTimer);
     } else {
       // Exceeded max retries -> Move to Dead Letter Queue (DLQ)
       const dlqRecord: DLQRecord = {
@@ -355,6 +410,11 @@ export class PipelineQueueService extends EventEmitter {
   }
 
   clear(): void {
+    for (const timer of this.timers) {
+      clearTimeout(timer);
+    }
+    this.timers.clear();
+    this.paused = false;
     this.heap.clear();
     this.dlq = [];
     this.activeWorkers = 0;

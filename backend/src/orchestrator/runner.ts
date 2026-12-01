@@ -10,6 +10,7 @@ import { recordDecision } from '../pipelines/shared/record-decision.js';
 
 export interface RunPipelineOptions {
   backoffBaseMs?: number; // Base delay for exponential backoff (default: 1000ms, set smaller in tests)
+  rethrowOnFailure?: boolean; // Re-throw fatal step error after recording FAILED state (used by queue worker)
 }
 
 function assignChangedKeys(
@@ -343,6 +344,23 @@ export async function runPipeline(
       context.decision = 'ESCALATE';
       context.metadata.error = errorMessage;
       context.metadata.failedAtStep = failedStepName;
+
+      // Emit final pipeline FAILED event directly via SSE so listeners terminate cleanly
+      sseManager.emitEvent(runId, {
+        runId,
+        stepName: 'pipeline',
+        status: 'FAILED',
+        timestamp: new Date().toISOString(),
+        data: {
+          decision: context.decision,
+          error: errorMessage,
+          failedAtStep: failedStepName,
+        },
+      });
+
+      if (options.rethrowOnFailure) {
+        throw err instanceof Error ? err : new Error(errorMessage);
+      }
 
       // Halt pipeline execution and return context
       return context;

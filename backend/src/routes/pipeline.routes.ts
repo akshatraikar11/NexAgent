@@ -5,7 +5,7 @@ import { RunPipelineInputSchema } from '../schemas/pipeline.schema.js';
 import { getPipelineSteps } from '../orchestrator/registry.js';
 import { buildInitialContext } from '../orchestrator/build-context.js';
 import { PipelineType } from '../orchestrator/types.js';
-import { authenticateJWT, AuthenticatedRequest } from '../middleware/auth.js';
+import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { config } from '../config/index.js';
 import { pipelineQueue } from '../orchestrator/queue/pipeline-queue.service.js';
 import { getPipelinePriority } from '../orchestrator/queue/priorities.js';
@@ -161,14 +161,23 @@ pipelineRouter.get('/queue/dlq', authenticateJWT, (req: AuthenticatedRequest, re
 
 /**
  * POST /pipelines/queue/dlq/:jobId/replay
- * Replay a dead-lettered job with Priority 1.
+ * Replay a dead-lettered job with Priority 1 (ADMIN only).
  */
-pipelineRouter.post('/queue/dlq/:jobId/replay', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
-  const replayed = pipelineQueue.replayFromDLQ(String(req.params.jobId));
-  if (!replayed) {
-    res.status(404).json({ error: 'NOT_FOUND', message: 'DLQ job not found or already replayed' });
-    return;
+pipelineRouter.post(
+  '/queue/dlq/:jobId/replay',
+  authenticateJWT,
+  requireRole('ADMIN'),
+  async (req: AuthenticatedRequest, res: Response, next) => {
+    try {
+      const replayed = await pipelineQueue.replayFromDLQ(String(req.params.jobId));
+      if (!replayed) {
+        res.status(404).json({ error: 'NOT_FOUND', message: 'DLQ job not found or already replayed' });
+        return;
+      }
+      res.json({ message: 'Job re-enqueued for priority execution', job: replayed });
+    } catch (error) {
+      next(error);
+    }
   }
-  res.json({ message: 'Job re-enqueued for priority execution', job: replayed });
-});
+);
 
