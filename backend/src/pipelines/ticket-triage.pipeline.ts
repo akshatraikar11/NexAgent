@@ -5,16 +5,16 @@ import { chromaKBClient } from '../chromadb/client.js';
 import { generateDualLLMResponse } from '../llm/router.js';
 import { buildTicketTriagePrompt } from '../agency/prompts.js';
 import { classifyIncidentSeverity } from '../agency/severity.js';
-import { scanGuardrails, redactPIIFromText } from '../guardrails/scanner.js';
+import { redactPIIFromText } from '../guardrails/scanner.js';
 import { screenTicketInput } from '../guardrails/pre-llm-screen.js';
-import { computeCCEPScore } from '../ccep/scorer.js';
-import { loadCCEPWeights } from '../ccep/weights.js';
 import { getHistoricalErrorRate, getActionReversibilityWeight, resolveCategory } from '../ccep/signals.js';
 import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
 import { isNetworkOrVpnTicket, getRemediationExecutor, RemediationResult } from '../agency/host-remediation.js';
 import { sseManager } from '../sse/manager.js';
-import { config } from '../config/index.js';
+import { makeGuardrailStep } from './shared/guardrail-step.js';
+import { makeCcepEvaluateStep } from './shared/ccep-step.js';
+import { recordDecision } from './shared/record-decision.js';
 
 const jiraConnector = new JiraMCPConnector();
 const slackConnector = new SlackMCPConnector();
@@ -123,32 +123,10 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
       return ctx;
     },
   },
-  {
-    name: 'run_guardrails',
-    tool: 'guardrails',
-    action: 'scan',
-    maxRetries: 3,
-    dependsOn: ['generate_response'],
-    execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
-      const combinedText = `${ctx.ticketTitle || ''} ${ctx.ticketDescription || ''} ${ctx.llmResponse || ''}`;
-      const scan = scanGuardrails(combinedText);
-
-      ctx.guardrailFlags = scan.flags.map((f) => `${f.category}:${f.patternName}`);
-      ctx.guardrailFlagCount = scan.flagCount;
-      ctx.normalizedGuardrailScore = scan.normalizedScore;
-      ctx.stepResults['run_guardrails'] = scan;
-
-      return ctx;
-    },
-  },
-  {
-    name: 'ccep_evaluate',
-    tool: 'ccep_engine',
-    action: 'score',
-    maxRetries: 3,
+  makeGuardrailStep({ dependsOn: ['generate_response'] }),
+  makeCcepEvaluateStep({
     dependsOn: ['run_guardrails'],
-    execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
-      const weights = loadCCEPWeights();
+    signals: async (ctx) => {
       const categoryLookup = ctx.categoryId || ctx.category;
       let historicalErrorRate = await getHistoricalErrorRate(categoryLookup);
 
@@ -163,8 +141,6 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
 
       // DEMO_POLICY_OVERRIDES: Hard safety rules for financial/critical categories.
       // Default: FALSE — CCEP formula alone decides.
-      // When TRUE: these are explicit policy rules (not learned behavior), flagged in metadata.
-      // Defensible framing: "billing always needs a human" is a policy choice, not a CCEP output.
       const demoPolicyEnabled = process.env.DEMO_POLICY_OVERRIDES === 'true';
       const itilSeverity = (ctx.metadata['itilClassification'] as { severity?: string })?.severity;
       const isHighRiskInfra = ctx.category === 'INFRASTRUCTURE' && (itilSeverity === 'P0' || itilSeverity === 'P1');
@@ -182,29 +158,14 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
         ctx.metadata['demoPolicyOverrideApplied'] = policyTarget;
       }
 
-      ctx.historicalErrorRate = historicalErrorRate;
-      ctx.actionReversibilityWeight = actionReversibilityWeight;
-
-      const scoreResult = computeCCEPScore(
-        {
-          modelConfidence: effectiveConfidence,
-          historicalErrorRate,
-          guardrailFlagCount: ctx.guardrailFlagCount,
-          actionReversibilityWeight,
-        },
-        weights,
-        ctx.threshold ?? config.ccepThreshold
-      );
-
-      ctx.ccepScore = scoreResult.ccepScore;
-      ctx.threshold = scoreResult.threshold;
-      ctx.decision = scoreResult.decision;
-      ctx.signalBreakdown = scoreResult.signalBreakdown;
-      ctx.stepResults['ccep_evaluate'] = scoreResult;
-
-      return ctx;
+      return {
+        confidence: effectiveConfidence,
+        priorErrorRate: historicalErrorRate,
+        reversibility: actionReversibilityWeight,
+        categoryName: ctx.category,
+      };
     },
-  },
+  }),
   {
     name: 'execute_or_escalate',
     tool: 'dispatcher',
@@ -265,7 +226,7 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
               };
 
               // Persist this distinct outcome and return
-              await persistDecision(ctx);
+              await recordDecision(ctx, { logTag: 'TICKET_TRIAGE' });
               return ctx;
             }
           } catch (remErr) {
@@ -310,33 +271,9 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
       }
 
       // Persist Decision entry in database
-      await persistDecision(ctx);
+      await recordDecision(ctx, { logTag: 'TICKET_TRIAGE' });
 
       return ctx;
     },
   },
 ];
-
-/** Persist Decision to database — extracted to avoid duplication between verification paths. */
-async function persistDecision(ctx: PipelineContext): Promise<void> {
-  try {
-    await prisma.decision.create({
-      data: {
-        ticketId: ctx.ticketId,
-        pipelineRunId: ctx.runId,
-        ccepScore: ctx.ccepScore,
-        threshold: ctx.threshold,
-        decision: ctx.decision,
-        modelConfidence: ctx.modelConfidence,
-        dualModelAgreed: ctx.dualModelAgreed,
-        historicalErrorRate: ctx.historicalErrorRate,
-        guardrailFlagsCount: ctx.guardrailFlagCount,
-        normalizedGuardrailScore: ctx.normalizedGuardrailScore,
-        actionReversibilityWeight: ctx.actionReversibilityWeight,
-        signalBreakdown: JSON.parse(JSON.stringify(ctx.signalBreakdown || {})),
-      },
-    });
-  } catch (err) {
-    logger.warn({ err }, `[TICKET_TRIAGE] Could not persist decision to DB`);
-  }
-}

@@ -12,13 +12,12 @@ import { Step, PipelineContext } from '../orchestrator/types.js';
 import { GitHubMCPConnector } from '../mcp/github.connector.js';
 import { SlackMCPConnector } from '../mcp/slack.connector.js';
 import { generateDualLLMResponse } from '../llm/router.js';
-import { scanGuardrails } from '../guardrails/scanner.js';
-import { computeCCEPScore } from '../ccep/scorer.js';
-import { loadCCEPWeights } from '../ccep/weights.js';
 import { getActionReversibilityWeight, computeFlakinessScore } from '../ccep/signals.js';
 import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
-import { config } from '../config/index.js';
+import { makeGuardrailStep } from './shared/guardrail-step.js';
+import { makeCcepEvaluateStep } from './shared/ccep-step.js';
+import { recordDecision } from './shared/record-decision.js';
 
 const githubConnector = new GitHubMCPConnector();
 const slackConnector = new SlackMCPConnector();
@@ -29,6 +28,7 @@ export const CI_TRIAGE_STEPS: Step[] = [
     tool: 'github_mcp',
     action: 'get_ci_run',
     maxRetries: 3,
+    dependsOn: [],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const runId = (ctx.metadata?.['ciRunId'] as string) || 'RUN-1001';
       const ciRun = await githubConnector.getCIRun(runId);
@@ -43,26 +43,15 @@ export const CI_TRIAGE_STEPS: Step[] = [
     },
   },
   {
-    name: 'analyze_failure',
-    tool: 'llm_router',
-    action: 'generate',
+    name: 'fetch_test_history',
+    tool: 'database',
+    action: 'query_test_flakiness',
     maxRetries: 3,
+    dependsOn: ['fetch_ci_run'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const ciRun = ctx.metadata['ciRun'] as {
-        failedTests: string[]; errorLogs: string; isFlaky: boolean; branch: string;
-        runId: string;
+        failedTests: string[]; branch: string;
       };
-      const prompt = [
-        `CI run failed on branch: ${ciRun.branch}`,
-        `Failed tests: ${ciRun.failedTests.join(', ')}`,
-        `Error logs: ${ciRun.errorLogs}`,
-        `Classify: is this a flaky test failure (transient) or a real code regression?`,
-        `Provide a confidence score (0.0-1.0) for AUTO_RESOLVE (retry the flaky test).`,
-      ].join('\n');
-
-      const llmResult = await generateDualLLMResponse(prompt, ciRun.failedTests[0] || 'CI Failure');
-
-      // Record this test execution in history, then compute real flakiness signal
       const primaryTest = ciRun.failedTests[0] || 'unknown';
       let flakinessScore: number | null = null;
       try {
@@ -81,94 +70,88 @@ export const CI_TRIAGE_STEPS: Step[] = [
         logger.warn({ err }, '[CI_TRIAGE] Could not write TestRunHistory or compute flakiness; using LLM-only confidence');
       }
 
-      let adjustedConfidence: number;
-      if (flakinessScore !== null) {
-        // Real signal available: blend 60% LLM / 40% flakiness
-        adjustedConfidence = Number((0.6 * llmResult.modelConfidence + 0.4 * flakinessScore).toFixed(4));
-      } else {
-        // No history yet — fall back to LLM-only directional adjustment
-        // Use error log content as a tiebreaker: timeout/network keywords suggest flakiness
-        const looksFlaky = /timeout|etimedout|network|flaky|intermittent/i.test(ciRun.errorLogs);
-        adjustedConfidence = looksFlaky
-          ? Math.min(1.0, llmResult.modelConfidence + 0.20)
-          : Math.min(llmResult.modelConfidence, 0.08);
-      }
+      ctx.metadata['flakinessScore'] = flakinessScore;
+      ctx.stepResults['fetch_test_history'] = { primaryTest, flakinessScore };
+      return ctx;
+    },
+  },
+  {
+    name: 'analyze_failure',
+    tool: 'llm_router',
+    action: 'generate',
+    maxRetries: 3,
+    dependsOn: ['fetch_ci_run'],
+    execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
+      const ciRun = ctx.metadata['ciRun'] as {
+        failedTests: string[]; errorLogs: string; isFlaky: boolean; branch: string;
+        runId: string;
+      };
+      const prompt = [
+        `CI run failed on branch: ${ciRun.branch}`,
+        `Failed tests: ${ciRun.failedTests.join(', ')}`,
+        `Error logs: ${ciRun.errorLogs}`,
+        `Classify: is this a flaky test failure (transient) or a real code regression?`,
+        `Provide a confidence score (0.0-1.0) for AUTO_RESOLVE (retry the flaky test).`,
+      ].join('\n');
+
+      const llmResult = await generateDualLLMResponse(prompt, ciRun.failedTests[0] || 'CI Failure');
 
       ctx.llmResponse = llmResult.response;
       ctx.geminiConfidence = llmResult.geminiConfidence;
       ctx.groqConfidence = llmResult.groqConfidence;
       ctx.cosineSimilarity = llmResult.cosineSimilarity;
-      ctx.modelConfidence = adjustedConfidence;
+      ctx.modelConfidence = llmResult.modelConfidence;
       ctx.dualModelAgreed = llmResult.dualModelAgreed;
-      ctx.stepResults['analyze_failure'] = {
-        ...llmResult,
-        flakinessScore,
-        adjustedConfidence,
-      };
+      ctx.metadata['rawLlmConfidence'] = llmResult.modelConfidence;
+      ctx.stepResults['analyze_failure'] = { ...llmResult };
 
       return ctx;
     },
   },
-  {
-    name: 'run_guardrails',
-    tool: 'guardrails',
-    action: 'scan',
-    maxRetries: 3,
-    execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
-      const combinedText = `${ctx.ticketTitle || ''} ${ctx.ticketDescription || ''} ${ctx.llmResponse || ''}`;
-      const scan = scanGuardrails(combinedText);
+  makeGuardrailStep({ dependsOn: ['fetch_test_history', 'analyze_failure'] }),
+  makeCcepEvaluateStep({
+    dependsOn: ['run_guardrails'],
+    signals: (ctx) => {
+      const rawConf = typeof ctx.metadata['rawLlmConfidence'] === 'number'
+        ? (ctx.metadata['rawLlmConfidence'] as number)
+        : ctx.modelConfidence;
+      const flakinessScore = (ctx.metadata['flakinessScore'] as number | null | undefined) ?? null;
+      const ciRun = ctx.metadata['ciRun'] as { errorLogs?: string } | undefined;
 
-      ctx.guardrailFlags = scan.flags.map((f) => `${f.category}:${f.patternName}`);
-      ctx.guardrailFlagCount = scan.flagCount;
-      ctx.normalizedGuardrailScore = scan.normalizedScore;
-      ctx.stepResults['run_guardrails'] = scan;
+      let adjustedConfidence = rawConf;
+      if (typeof ctx.metadata['rawLlmConfidence'] === 'number') {
+        if (flakinessScore !== null) {
+          adjustedConfidence = Number((0.6 * rawConf + 0.4 * flakinessScore).toFixed(4));
+        } else if (ciRun?.errorLogs !== undefined) {
+          const looksFlaky = /timeout|etimedout|network|flaky|intermittent/i.test(ciRun.errorLogs);
+          adjustedConfidence = looksFlaky
+            ? Math.min(1.0, rawConf + 0.20)
+            : Math.min(rawConf, 0.08);
+        }
+        ctx.modelConfidence = adjustedConfidence;
+      }
 
-      return ctx;
-    },
-  },
-  {
-    name: 'ccep_evaluate',
-    tool: 'ccep_engine',
-    action: 'score',
-    maxRetries: 3,
-    execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
-      const weights = loadCCEPWeights();
       // blendedConfidence already encodes flakiness: high = likely flaky = lower risk.
       // Use modelConfidence < 0.4 as a proxy for "real regression" signal.
-      const likelyRegression = (ctx.modelConfidence ?? 0.5) < 0.4;
+      const likelyRegression = (adjustedConfidence ?? 0.5) < 0.4;
       const historicalErrorRate = likelyRegression ? 0.60 : 0.20;
       const actionReversibilityWeight = likelyRegression
         ? Math.max(getActionReversibilityWeight(ctx.actionType || 'status_change'), 0.75)
         : getActionReversibilityWeight(ctx.actionType || 'status_change');
 
-      ctx.historicalErrorRate = historicalErrorRate;
-      ctx.actionReversibilityWeight = actionReversibilityWeight;
-
-      const scoreResult = computeCCEPScore(
-        {
-          modelConfidence: ctx.modelConfidence,
-          historicalErrorRate,
-          guardrailFlagCount: ctx.guardrailFlagCount,
-          actionReversibilityWeight,
-        },
-        weights,
-        ctx.threshold ?? config.ccepThreshold
-      );
-
-      ctx.ccepScore = scoreResult.ccepScore;
-      ctx.threshold = scoreResult.threshold;
-      ctx.decision = scoreResult.decision;
-      ctx.signalBreakdown = scoreResult.signalBreakdown;
-      ctx.stepResults['ccep_evaluate'] = scoreResult;
-
-      return ctx;
+      return {
+        confidence: adjustedConfidence,
+        priorErrorRate: historicalErrorRate,
+        reversibility: actionReversibilityWeight,
+      };
     },
-  },
+  }),
   {
     name: 'execute_or_escalate',
     tool: 'dispatcher',
     action: 'decide',
     maxRetries: 3,
+    dependsOn: ['ccep_evaluate'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const ciRun = ctx.metadata['ciRun'] as { runId: string; failedTests: string[]; branch: string; prNumber?: number };
       const isAutoResolve = ctx.decision === 'AUTO_RESOLVE';
@@ -198,25 +181,7 @@ export const CI_TRIAGE_STEPS: Step[] = [
       }
 
       // Persist Decision
-      try {
-        await prisma.decision.create({
-          data: {
-            pipelineRunId: ctx.runId,
-            ccepScore: ctx.ccepScore,
-            threshold: ctx.threshold,
-            decision: ctx.decision,
-            modelConfidence: ctx.modelConfidence,
-            dualModelAgreed: ctx.dualModelAgreed,
-            historicalErrorRate: ctx.historicalErrorRate,
-            guardrailFlagsCount: ctx.guardrailFlagCount,
-            normalizedGuardrailScore: ctx.normalizedGuardrailScore,
-            actionReversibilityWeight: ctx.actionReversibilityWeight,
-            signalBreakdown: JSON.parse(JSON.stringify(ctx.signalBreakdown || {})),
-          },
-        });
-      } catch (err) {
-        logger.warn({ err }, '[CI_TRIAGE] Could not persist decision to DB');
-      }
+      await recordDecision(ctx, { logTag: 'CI_TRIAGE' });
 
       return ctx;
     },

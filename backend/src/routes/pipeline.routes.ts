@@ -3,11 +3,10 @@ import rateLimit from 'express-rate-limit';
 import { prisma } from '../db/client.js';
 import { RunPipelineInputSchema } from '../schemas/pipeline.schema.js';
 import { getPipelineSteps } from '../orchestrator/registry.js';
-import { runPipeline } from '../orchestrator/runner.js';
-import { PipelineContext, PipelineType } from '../orchestrator/types.js';
+import { buildInitialContext } from '../orchestrator/build-context.js';
+import { PipelineType } from '../orchestrator/types.js';
 import { authenticateJWT, AuthenticatedRequest } from '../middleware/auth.js';
 import { config } from '../config/index.js';
-import { DEFAULT_CCEP_THRESHOLD, MERGEGATE_THRESHOLD } from '../ccep/constants.js';
 import { pipelineQueue } from '../orchestrator/queue/pipeline-queue.service.js';
 import { getPipelinePriority } from '../orchestrator/queue/priorities.js';
 import { bootstrapQueueWorkers } from '../orchestrator/queue/bootstrap.js';
@@ -59,7 +58,7 @@ pipelineRouter.post('/run', authenticateJWT, pipelineLimiter, async (req: Authen
       },
     });
 
-    const initialContext: PipelineContext = {
+    const initialContext = buildInitialContext(input.pipelineType, {
       runId: pipelineRun.id,
       ticketId: input.ticketId,
       externalTicketId: input.externalTicketId,
@@ -68,26 +67,9 @@ pipelineRouter.post('/run', authenticateJWT, pipelineLimiter, async (req: Authen
       ticketDescription: input.ticketDescription,
       categoryId: input.categoryId,
       actionType: input.actionType,
-      // MergeGate uses the unified threshold (0.32) with rev=0.30 and 4 safety preconditions.
-      // Preconditions (CI passing, 0 guardrails, bounded diff, unprotected branch) gate the action.
-      threshold: input.threshold || (input.pipelineType === 'MERGEGATE' ? MERGEGATE_THRESHOLD : config.ccepThreshold),
-      kbMatches: [],
-      llmResponse: '',
-      geminiConfidence: 0,
-      groqConfidence: 0,
-      cosineSimilarity: 0,
-      modelConfidence: 0,
-      dualModelAgreed: true,
-      guardrailFlags: [],
-      guardrailFlagCount: 0,
-      normalizedGuardrailScore: 0,
-      historicalErrorRate: 0,
-      actionReversibilityWeight: 0,
-      ccepScore: 0,
-      decision: 'PENDING',
-      stepResults: {},
+      threshold: input.threshold,
       metadata: input.metadata || {},
-    };
+    });
 
     // 2. Enqueue pipeline job into Enterprise Priority Queue with priority scheduling
     const jobPriority = getPipelinePriority(input.pipelineType);

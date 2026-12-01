@@ -13,14 +13,13 @@ import { GitHubMCPConnector, GitHubMergeConflictError } from '../mcp/github.conn
 import { SlackMCPConnector } from '../mcp/slack.connector.js';
 import { generateDualLLMResponse } from '../llm/router.js';
 import { scanGuardrails } from '../guardrails/scanner.js';
-import { computeCCEPScore } from '../ccep/scorer.js';
-import { loadCCEPWeights } from '../ccep/weights.js';
 import { getActionReversibilityWeight } from '../ccep/signals.js';
-import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
-import { config } from '../config/index.js';
 import { screenTicketInput } from '../guardrails/pre-llm-screen.js';
 import { getMergegateMode, getProtectedBranches } from '../ccep/constants.js';
+import { makeGuardrailStep } from './shared/guardrail-step.js';
+import { makeCcepEvaluateStep } from './shared/ccep-step.js';
+import { recordDecision } from './shared/record-decision.js';
 
 const githubConnector = new GitHubMCPConnector();
 const slackConnector = new SlackMCPConnector();
@@ -156,6 +155,7 @@ export const MERGEGATE_STEPS: Step[] = [
     tool: 'github_mcp',
     action: 'get_pull_request',
     maxRetries: 3,
+    dependsOn: [],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const prIdentifier = (ctx.metadata?.['prNumber'] as string) || 'PR-42';
       const pr = await githubConnector.getPR(prIdentifier);
@@ -191,10 +191,42 @@ export const MERGEGATE_STEPS: Step[] = [
     },
   },
   {
+    name: 'fetch_diff',
+    tool: 'github_mcp',
+    action: 'get_diff_and_scan',
+    maxRetries: 3,
+    dependsOn: [],
+    execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
+      const prIdentifier = (ctx.metadata?.['prNumber'] as string) || 'PR-42';
+      let diffGuardrailFlagCount = 0;
+      let diffScan: unknown = { flagCount: 0, flags: [], normalizedScore: 0 };
+      try {
+        const diff = await githubConnector.getDiff(prIdentifier);
+        const scan = scanGuardrails(diff);
+        diffGuardrailFlagCount = scan.flagCount;
+        diffScan = scan;
+        if (diffGuardrailFlagCount > 0) {
+          logger.warn(
+            `[MERGEGATE] diff guardrail scan found ${diffGuardrailFlagCount} flag(s) in PR #${prIdentifier}: ` +
+              scan.flags.map((f) => `${f.category}:${f.patternName}`).join(', ')
+          );
+        }
+      } catch (err) {
+        logger.warn({ err }, '[MERGEGATE] getDiff failed, continuing without diff scan');
+      }
+
+      ctx.metadata['diffGuardrailScan'] = diffScan;
+      ctx.metadata['diffGuardrailFlagCount'] = diffGuardrailFlagCount;
+      ctx.stepResults['fetch_diff'] = { flagCount: diffGuardrailFlagCount };
+      return ctx;
+    },
+  },
+  {
     name: 'assess_risk',
     tool: 'llm_router',
     action: 'generate',
     maxRetries: 3,
+    dependsOn: ['fetch_pr', 'fetch_diff'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const pr = ctx.metadata['pr'] as {
         prNumber: number;
@@ -220,23 +252,7 @@ export const MERGEGATE_STEPS: Step[] = [
         return ctx;
       }
 
-      // Fetch actual diff and scan it for secrets/PII/injection patterns
-      const prIdentifier = (ctx.metadata?.['prNumber'] as string) || pr.prNumber;
-      let diffGuardrailFlagCount = 0;
-      try {
-        const diff = await githubConnector.getDiff(prIdentifier);
-        const diffScan = scanGuardrails(diff);
-        diffGuardrailFlagCount = diffScan.flagCount;
-        ctx.metadata['diffGuardrailScan'] = diffScan;
-        if (diffGuardrailFlagCount > 0) {
-          logger.warn(
-            `[MERGEGATE] diff guardrail scan found ${diffGuardrailFlagCount} flag(s) in PR #${pr.prNumber}: ` +
-              diffScan.flags.map((f) => `${f.category}:${f.patternName}`).join(', ')
-          );
-        }
-      } catch (err) {
-        logger.warn({ err }, '[MERGEGATE] getDiff failed, continuing without diff scan');
-      }
+      const diffGuardrailFlagCount = Number(ctx.metadata['diffGuardrailFlagCount'] ?? 0);
 
       // Fold diff flags into ctx so ccep_evaluate can see them
       ctx.guardrailFlagCount = (ctx.guardrailFlagCount ?? 0) + diffGuardrailFlagCount;
@@ -290,86 +306,52 @@ export const MERGEGATE_STEPS: Step[] = [
       return ctx;
     },
   },
-  {
-    name: 'run_guardrails',
-    tool: 'guardrails',
-    action: 'scan',
-    maxRetries: 3,
-    execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
-      const combinedText = `${ctx.ticketTitle || ''} ${ctx.ticketDescription || ''} ${ctx.llmResponse || ''}`;
-      const scan = scanGuardrails(combinedText);
-
-      ctx.guardrailFlags = scan.flags.map((f) => `${f.category}:${f.patternName}`);
-      ctx.guardrailFlagCount = scan.flagCount;
-      ctx.normalizedGuardrailScore = scan.normalizedScore;
-      ctx.stepResults['run_guardrails'] = scan;
-
-      return ctx;
-    },
-  },
-  {
-    name: 'ccep_evaluate',
-    tool: 'ccep_engine',
-    action: 'score',
-    maxRetries: 3,
-    execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
-      const weights = loadCCEPWeights();
+  makeGuardrailStep({ dependsOn: ['assess_risk'] }),
+  makeCcepEvaluateStep({
+    dependsOn: ['run_guardrails'],
+    signals: (ctx) => {
       const touchesHighRisk = ctx.metadata['touchesHighRisk'] as boolean;
-
-      // Preconditions are necessary. The numeric gate below is a second,
-      // independent condition that is only allowed to decide when these pass.
       const preconditions = evaluateMergePreconditions(ctx);
       ctx.metadata['mergePreconditions'] = preconditions;
 
-      // PR auto-merge is high reversibility risk
       const actionReversibilityWeight = getActionReversibilityWeight(
         ctx.actionType || 'auto_merge_pr'
       );
-      // High-risk module PRs have historically higher error rates — reflect that in the signal.
-      // ponytail: 0.45 for high-risk, 0.25 for normal — upgrade path is live overrideCount per repo.
       const historicalErrorRate = touchesHighRisk ? 0.45 : 0.25;
+      const guardrailFlagCount = touchesHighRisk
+        ? Math.max(ctx.guardrailFlagCount, 2)
+        : ctx.guardrailFlagCount;
 
-      ctx.historicalErrorRate = historicalErrorRate;
-      ctx.actionReversibilityWeight = actionReversibilityWeight;
-
-      const scoreResult = computeCCEPScore(
-        {
-          modelConfidence: ctx.modelConfidence,
-          historicalErrorRate,
-          guardrailFlagCount: touchesHighRisk ? Math.max(ctx.guardrailFlagCount, 2) : ctx.guardrailFlagCount,
-          actionReversibilityWeight,
-        },
-        weights,
-        ctx.threshold ?? config.ccepThreshold
-      );
-
-      ctx.ccepScore = scoreResult.ccepScore;
-      ctx.threshold = scoreResult.threshold;
-      // Precondition failure escalates unconditionally — the score is still
-      // recorded for audit, but it does not get a vote.
-      ctx.decision = preconditions.allPassed ? scoreResult.decision : 'ESCALATE';
-      ctx.signalBreakdown = scoreResult.signalBreakdown;
-      ctx.stepResults['ccep_evaluate'] = {
-        ...scoreResult,
-        decision: ctx.decision,
-        numericDecision: scoreResult.decision,
-        preconditions,
+      return {
+        confidence: ctx.modelConfidence,
+        priorErrorRate: historicalErrorRate,
+        reversibility: actionReversibilityWeight,
+        guardrailFlagCount,
       };
-
+    },
+    postEvaluate: (ctx, scoreResult) => {
+      const preconditions = ctx.metadata['mergePreconditions'] as MergePreconditions;
+      const decision = preconditions.allPassed ? scoreResult.decision : 'ESCALATE';
       if (!preconditions.allPassed) {
         logger.info(
           `[MERGEGATE] PR preconditions failed → ESCALATE unconditionally: ${preconditions.failures.join('; ')}`
         );
       }
-
-      return ctx;
+      return {
+        decision,
+        extraStepResult: {
+          numericDecision: scoreResult.decision,
+          preconditions,
+        },
+      };
     },
-  },
+  }),
   {
     name: 'execute_or_escalate',
     tool: 'dispatcher',
     action: 'decide',
     maxRetries: 3,
+    dependsOn: ['ccep_evaluate'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const pr = ctx.metadata['pr'] as {
         prNumber: number; title: string; author: string; branch: string; headSha?: string; ciStatus?: string;
@@ -461,28 +443,13 @@ export const MERGEGATE_STEPS: Step[] = [
         }
       }
 
-      try {
-        await prisma.decision.create({
-          data: {
-            pipelineRunId: ctx.runId,
-            ccepScore: ctx.ccepScore,
-            threshold: ctx.threshold,
-            decision: ctx.decision,
-            modelConfidence: ctx.modelConfidence,
-            dualModelAgreed: ctx.dualModelAgreed,
-            historicalErrorRate: ctx.historicalErrorRate,
-            guardrailFlagsCount: ctx.guardrailFlagCount,
-            normalizedGuardrailScore: ctx.normalizedGuardrailScore,
-            actionReversibilityWeight: ctx.actionReversibilityWeight,
-            signalBreakdown: JSON.parse(JSON.stringify({
-              ...(ctx.signalBreakdown || {}),
-              wouldAutoMerge,
-            })),
-          },
-        });
-      } catch (err) {
-        logger.warn({ err }, '[MERGEGATE] Could not persist decision to DB');
-      }
+      await recordDecision(ctx, {
+        logTag: 'MERGEGATE',
+        signalBreakdown: {
+          ...(ctx.signalBreakdown || {}),
+          wouldAutoMerge,
+        },
+      });
 
       return ctx;
     },

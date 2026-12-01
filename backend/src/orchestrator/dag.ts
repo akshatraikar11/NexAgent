@@ -20,6 +20,13 @@ export class DAGPlanner {
    */
   public static planWaves(steps: Step[]): Step[][] {
     if (steps.length === 0) return [];
+    if (steps.length === 1) {
+      const only = steps[0];
+      if (only.dependsOn?.includes(only.name)) {
+        throw new Error(`[DAG] Cycle detected in pipeline step dependency graph involving: ${only.name}`);
+      }
+      return [[only]];
+    }
 
     const hasAnyDependsOn = steps.some((s) => s.dependsOn && s.dependsOn.length > 0);
     if (!hasAnyDependsOn) {

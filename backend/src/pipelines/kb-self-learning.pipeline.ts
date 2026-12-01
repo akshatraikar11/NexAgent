@@ -1,8 +1,8 @@
 import { Step, PipelineContext } from '../orchestrator/types.js';
 import { chromaKBClient } from '../chromadb/client.js';
-import { scanGuardrails } from '../guardrails/scanner.js';
 import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
+import { makeGuardrailStep } from './shared/guardrail-step.js';
 
 export const KB_SELF_LEARNING_STEPS: Step[] = [
   {
@@ -10,6 +10,7 @@ export const KB_SELF_LEARNING_STEPS: Step[] = [
     tool: 'jira_mcp',
     action: 'extract_resolution',
     maxRetries: 3,
+    dependsOn: [],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const ticketId = ctx.ticketId || 'JIRA-101';
       ctx.ticketId = ticketId;
@@ -35,7 +36,16 @@ export const KB_SELF_LEARNING_STEPS: Step[] = [
     tool: 'quality_gate_engine',
     action: 'verify_eligibility',
     maxRetries: 3,
+    dependsOn: ['extract_solution'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
+      if (ctx.metadata['qualityGatePassed'] === false) {
+        ctx.stepResults['quality_gate'] = {
+          passed: false,
+          reason: ctx.metadata['qualityGateReason'] || 'No solution text available',
+        };
+        return ctx;
+      }
+
       const ticketId = ctx.ticketId || 'JIRA-101';
 
       // Verify quality gate eligibility: non-overridden auto-resolution
@@ -61,29 +71,20 @@ export const KB_SELF_LEARNING_STEPS: Step[] = [
       return ctx;
     },
   },
-  {
-    name: 'run_guardrails',
-    tool: 'guardrails',
-    action: 'scan',
-    maxRetries: 3,
-    execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
-      if (ctx.metadata['qualityGatePassed'] === false) {
-        ctx.stepResults['run_guardrails'] = { skipped: true, reason: ctx.metadata['qualityGateReason'] };
-        return ctx;
-      }
-      const scan = scanGuardrails(ctx.llmResponse);
-      ctx.guardrailFlags = scan.flags.map((f) => `${f.category}:${f.patternName}`);
-      ctx.guardrailFlagCount = scan.flagCount;
-      ctx.normalizedGuardrailScore = scan.normalizedScore;
-      ctx.stepResults['run_guardrails'] = scan;
-      return ctx;
-    },
-  },
+  makeGuardrailStep({
+    dependsOn: ['extract_solution'],
+    getText: (ctx) => ctx.llmResponse || '',
+    skipWhen: (ctx) => ({
+      skip: ctx.metadata['qualityGatePassed'] === false,
+      reason: ctx.metadata['qualityGateReason'],
+    }),
+  }),
   {
     name: 'ingest_kb',
     tool: 'chromadb',
     action: 'ingest_document',
     maxRetries: 3,
+    dependsOn: ['quality_gate', 'run_guardrails'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       if (ctx.metadata['qualityGatePassed'] === false) {
         logger.warn(`[KB INGESTION] Skipping ingestion: ${ctx.metadata['qualityGateReason'] || 'Quality Gate rejected'}`);

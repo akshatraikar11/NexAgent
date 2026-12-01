@@ -6,36 +6,52 @@ import { logger } from '../utils/logger.js';
 import { tracePipelineStep, traceCCEPDecision } from '../observability/langfuse.js';
 import { DAGPlanner } from './dag.js';
 import { getExecutionMode } from '../ccep/types.js';
+import { recordDecision } from '../pipelines/shared/record-decision.js';
 
 export interface RunPipelineOptions {
   backoffBaseMs?: number; // Base delay for exponential backoff (default: 1000ms, set smaller in tests)
 }
 
-function mergeContext(target: PipelineContext, source: PipelineContext): void {
-  Object.assign(target.stepResults, source.stepResults);
-  Object.assign(target.metadata, source.metadata);
+function assignChangedKeys(
+  target: Record<string, unknown>,
+  source: Record<string, unknown>,
+  baseline: Record<string, unknown>
+): void {
+  for (const [k, v] of Object.entries(source)) {
+    if (v !== baseline[k]) {
+      target[k] = v;
+    }
+  }
+}
 
-  if (source.kbMatches && source.kbMatches.length > 0) target.kbMatches = source.kbMatches;
-  if (source.llmResponse !== undefined) target.llmResponse = source.llmResponse;
-  if (source.geminiConfidence !== undefined) target.geminiConfidence = source.geminiConfidence;
-  if (source.groqConfidence !== undefined) target.groqConfidence = source.groqConfidence;
-  if (source.cosineSimilarity !== undefined) target.cosineSimilarity = source.cosineSimilarity;
-  if (source.modelConfidence !== undefined) target.modelConfidence = source.modelConfidence;
-  if (source.dualModelAgreed !== undefined) target.dualModelAgreed = source.dualModelAgreed;
-  if (source.guardrailFlags !== undefined) target.guardrailFlags = source.guardrailFlags;
-  if (source.guardrailFlagCount !== undefined) target.guardrailFlagCount = source.guardrailFlagCount;
-  if (source.normalizedGuardrailScore !== undefined) target.normalizedGuardrailScore = source.normalizedGuardrailScore;
-  if (source.historicalErrorRate !== undefined) target.historicalErrorRate = source.historicalErrorRate;
-  if (source.actionReversibilityWeight !== undefined) target.actionReversibilityWeight = source.actionReversibilityWeight;
-  if (source.ccepScore !== undefined) target.ccepScore = source.ccepScore;
-  if (source.threshold !== undefined) target.threshold = source.threshold;
-  if (source.decision && source.decision !== 'PENDING') target.decision = source.decision;
-  if (source.signalBreakdown !== undefined) target.signalBreakdown = source.signalBreakdown;
-  if (source.categoryId !== undefined) target.categoryId = source.categoryId;
-  if (source.category !== undefined) target.category = source.category;
-  if (source.externalTicketId !== undefined) target.externalTicketId = source.externalTicketId;
-  if (source.ticketTitle !== undefined) target.ticketTitle = source.ticketTitle;
-  if (source.ticketDescription !== undefined) target.ticketDescription = source.ticketDescription;
+function mergeContext(target: PipelineContext, source: PipelineContext, baseline: PipelineContext): void {
+  assignChangedKeys(target.stepResults, source.stepResults, baseline.stepResults);
+  assignChangedKeys(target.metadata, source.metadata, baseline.metadata);
+
+  if (source.kbMatches !== baseline.kbMatches) target.kbMatches = source.kbMatches;
+  if (source.llmResponse !== baseline.llmResponse) target.llmResponse = source.llmResponse;
+  if (source.geminiConfidence !== baseline.geminiConfidence) target.geminiConfidence = source.geminiConfidence;
+  if (source.groqConfidence !== baseline.groqConfidence) target.groqConfidence = source.groqConfidence;
+  if (source.cosineSimilarity !== baseline.cosineSimilarity) target.cosineSimilarity = source.cosineSimilarity;
+  if (source.modelConfidence !== baseline.modelConfidence) target.modelConfidence = source.modelConfidence;
+  if (source.dualModelAgreed !== baseline.dualModelAgreed) target.dualModelAgreed = source.dualModelAgreed;
+  if (source.guardrailFlags !== baseline.guardrailFlags) target.guardrailFlags = source.guardrailFlags;
+  if (source.guardrailFlagCount !== baseline.guardrailFlagCount) target.guardrailFlagCount = source.guardrailFlagCount;
+  if (source.normalizedGuardrailScore !== baseline.normalizedGuardrailScore) target.normalizedGuardrailScore = source.normalizedGuardrailScore;
+  if (source.historicalErrorRate !== baseline.historicalErrorRate) target.historicalErrorRate = source.historicalErrorRate;
+  if (source.actionReversibilityWeight !== baseline.actionReversibilityWeight) target.actionReversibilityWeight = source.actionReversibilityWeight;
+  if (source.ccepScore !== baseline.ccepScore) target.ccepScore = source.ccepScore;
+  if (source.threshold !== baseline.threshold) target.threshold = source.threshold;
+  if (source.decision !== baseline.decision && source.decision !== 'PENDING') target.decision = source.decision;
+  if (source.signalBreakdown !== baseline.signalBreakdown) target.signalBreakdown = source.signalBreakdown;
+  if (source.categoryId !== baseline.categoryId) target.categoryId = source.categoryId;
+  if (source.category !== baseline.category) target.category = source.category;
+  if (source.ticketId !== baseline.ticketId) target.ticketId = source.ticketId;
+  if (source.externalTicketId !== baseline.externalTicketId) target.externalTicketId = source.externalTicketId;
+  if (source.alertId !== baseline.alertId) target.alertId = source.alertId;
+  if (source.ticketTitle !== baseline.ticketTitle) target.ticketTitle = source.ticketTitle;
+  if (source.ticketDescription !== baseline.ticketDescription) target.ticketDescription = source.ticketDescription;
+  if (source.actionType !== baseline.actionType) target.actionType = source.actionType;
 }
 
 async function executeStep(
@@ -105,27 +121,10 @@ async function executeStep(
           bypassedSideEffects: true,
         };
         if (dbConnected) {
-          try {
-            await prisma.decision.create({
-              data: {
-                ticketId: context.ticketId || null,
-                pipelineRunId: runId,
-                ccepScore: context.ccepScore ?? 0,
-                threshold: context.threshold ?? 0.32,
-                decision: context.decision,
-                shadowOutcome: context.decision,
-                modelConfidence: context.modelConfidence ?? 0,
-                dualModelAgreed: context.dualModelAgreed ?? true,
-                historicalErrorRate: context.historicalErrorRate ?? 0,
-                guardrailFlagsCount: context.guardrailFlagCount ?? 0,
-                normalizedGuardrailScore: context.normalizedGuardrailScore ?? 0,
-                actionReversibilityWeight: context.actionReversibilityWeight ?? 0,
-                signalBreakdown: context.signalBreakdown ? JSON.parse(JSON.stringify(context.signalBreakdown)) : {},
-              },
-            });
-          } catch (e) {
-            logger.warn({ err: e }, '[ORCHESTRATOR-SHADOW] Could not persist shadow decision to DB');
-          }
+          await recordDecision(context, {
+            shadowOutcome: context.decision,
+            logTag: 'ORCHESTRATOR-SHADOW',
+          });
         }
         stepCompleted = true;
       } else {
@@ -307,11 +306,16 @@ export async function runPipeline(
       } else {
         // Concurrent multi-step wave via Promise.all
         logger.info(`[ORCHESTRATOR] Executing wave with ${wave.length} parallel steps: ${waveStepNames}`);
+        const waveBaseline: PipelineContext = {
+          ...context,
+          stepResults: { ...context.stepResults },
+          metadata: { ...context.metadata },
+        };
         const results = await Promise.all(
           wave.map((step) => executeStep(step, context, runId, backoffBaseMs, dbConnected))
         );
         for (const res of results) {
-          mergeContext(context, res);
+          mergeContext(context, res, waveBaseline);
         }
       }
     } catch (err: unknown) {

@@ -3,15 +3,15 @@ import { SentryMCPConnector } from '../mcp/sentry.connector.js';
 import { SlackMCPConnector } from '../mcp/slack.connector.js';
 import { pagerdutyConnector } from '../mcp/pagerduty.connector.js';
 import { generateDualLLMResponse } from '../llm/router.js';
-import { scanGuardrails, redactPIIFromText } from '../guardrails/scanner.js';
-import { computeCCEPScore } from '../ccep/scorer.js';
-import { loadCCEPWeights } from '../ccep/weights.js';
+import { redactPIIFromText } from '../guardrails/scanner.js';
 import { getActionReversibilityWeight, getHistoricalErrorRate } from '../ccep/signals.js';
 import { classifyIncidentSeverity, severityToReversibilityHint } from '../agency/severity.js';
 import { buildIncidentPrompt } from '../agency/prompts.js';
 import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
-import { config } from '../config/index.js';
+import { makeGuardrailStep } from './shared/guardrail-step.js';
+import { makeCcepEvaluateStep } from './shared/ccep-step.js';
+import { recordDecision } from './shared/record-decision.js';
 
 const sentryConnector = new SentryMCPConnector();
 const slackConnector = new SlackMCPConnector();
@@ -22,6 +22,7 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
     tool: 'sentry_mcp',
     action: 'parse_alert',
     maxRetries: 3,
+    dependsOn: [],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const alertId = ctx.alertId || 'INC-8891';
       const alert = await sentryConnector.parseAlert(alertId);
@@ -59,6 +60,7 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
     tool: 'agency_nexus',
     action: 'classify_p0_p3',
     maxRetries: 3,
+    dependsOn: ['parse_alert'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const alert = ctx.metadata['sentryAlert'] as { errorCount?: number; environment?: string; severity?: string } | undefined;
       const classification = classifyIncidentSeverity(
@@ -80,6 +82,7 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
     tool: 'database',
     action: 'query_past_incidents',
     maxRetries: 3,
+    dependsOn: ['parse_alert'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       try {
         const { isDatabaseConnected } = await import('../db/client.js');
@@ -152,6 +155,7 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
     tool: 'llm_router',
     action: 'generate',
     maxRetries: 3,
+    dependsOn: ['classify_severity', 'correlate_history'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const severity = String(ctx.metadata['incidentSeverity'] || 'P2');
       const correlated = (ctx.stepResults['correlate_history'] as { correlatedSummary?: string })?.correlatedSummary;
@@ -174,38 +178,15 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
       return ctx;
     },
   },
-  {
-    name: 'run_guardrails',
-    tool: 'guardrails',
-    action: 'scan',
-    maxRetries: 3,
-    execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
-      const combinedText = `${ctx.ticketTitle || ''} ${ctx.ticketDescription || ''} ${ctx.llmResponse || ''}`;
-      const scan = scanGuardrails(combinedText);
-
-      ctx.guardrailFlags = scan.flags.map((f) => `${f.category}:${f.patternName}`);
-      ctx.guardrailFlagCount = scan.flagCount;
-      ctx.normalizedGuardrailScore = scan.normalizedScore;
-      ctx.stepResults['run_guardrails'] = scan;
-
-      return ctx;
-    },
-  },
-  {
-    name: 'ccep_evaluate',
-    tool: 'ccep_engine',
-    action: 'score',
-    maxRetries: 3,
-    execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
-      const weights = loadCCEPWeights();
+  makeGuardrailStep({ dependsOn: ['generate_response'] }),
+  makeCcepEvaluateStep({
+    dependsOn: ['run_guardrails'],
+    signals: async (ctx) => {
       const severity = String(ctx.metadata['incidentSeverity'] || 'P2') as 'P0' | 'P1' | 'P2' | 'P3';
 
-      // Fix: use live DB override rate when categoryId is present; fall back to
-      // severity-tiered constants only when the category has no history yet.
-      // ponytail: severity constants are a cold-start fallback, not the steady-state signal.
+      // Cold-start fallback when no live data exists
       let historicalErrorRate = await getHistoricalErrorRate(ctx.categoryId);
       if (historicalErrorRate === 0) {
-        // No live data — default by severity
         historicalErrorRate = severity === 'P0' || severity === 'P1' ? 0.65 : severity === 'P2' ? 0.40 : 0.15;
       }
 
@@ -215,43 +196,25 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
       const severityHint = severityToReversibilityHint(severity);
       const effectiveReversibility = Math.max(actionReversibilityWeight, severityHint);
 
-      // For P0/P1 incidents: mock LLM always returns high confidence (0.825) which is optimistic.
-      // In production the real LLM would return lower confidence for severe outages.
-      // ponytail: hard-cap confidence for P0/P1 when it looks suspiciously high — upgrade path
-      //           is to use a real LLM (MOCK_MODE=false) which calibrates confidence correctly.
       let effectiveConfidence = ctx.modelConfidence;
       if ((severity === 'P0' || severity === 'P1') && effectiveConfidence > 0.50) {
         effectiveConfidence = Math.min(effectiveConfidence, 0.35);
       }
 
-      ctx.historicalErrorRate = historicalErrorRate;
-      ctx.actionReversibilityWeight = effectiveReversibility;
-
-      const scoreResult = computeCCEPScore(
-        {
-          modelConfidence: effectiveConfidence,
-          historicalErrorRate,
-          guardrailFlagCount: ctx.guardrailFlagCount,
-          actionReversibilityWeight: effectiveReversibility,
-        },
-        weights,
-        ctx.threshold ?? config.ccepThreshold
-      );
-
-      ctx.ccepScore = scoreResult.ccepScore;
-      ctx.threshold = scoreResult.threshold;
-      ctx.decision = scoreResult.decision;
-      ctx.signalBreakdown = scoreResult.signalBreakdown;
-      ctx.stepResults['ccep_evaluate'] = scoreResult;
-
-      return ctx;
+      return {
+        confidence: effectiveConfidence,
+        priorErrorRate: historicalErrorRate,
+        reversibility: effectiveReversibility,
+        categoryName: ctx.category,
+      };
     },
-  },
+  }),
   {
     name: 'execute_or_escalate',
     tool: 'dispatcher',
     action: 'decide',
     maxRetries: 3,
+    dependsOn: ['ccep_evaluate'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const isAuto = ctx.decision === 'AUTO_RESOLVE';
       const severity = String(ctx.metadata['incidentSeverity'] || 'P2');
@@ -311,23 +274,7 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
         }
       }
 
-      try {
-        await prisma.decision.create({
-          data: {
-            pipelineRunId: ctx.runId,
-            ccepScore: ctx.ccepScore,
-            threshold: ctx.threshold,
-            decision: ctx.decision,
-            modelConfidence: ctx.modelConfidence,
-            dualModelAgreed: ctx.dualModelAgreed,
-            historicalErrorRate: ctx.historicalErrorRate,
-            guardrailFlagsCount: ctx.guardrailFlagCount,
-            normalizedGuardrailScore: ctx.normalizedGuardrailScore,
-            actionReversibilityWeight: ctx.actionReversibilityWeight,
-            signalBreakdown: JSON.parse(JSON.stringify(ctx.signalBreakdown || {})),
-          },
-        });
-      } catch (_) {}
+      await recordDecision(ctx, { logTag: 'INCIDENT_RESPONSE' });
 
       return ctx;
     },

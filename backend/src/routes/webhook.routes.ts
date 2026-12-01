@@ -2,9 +2,7 @@ import { Router, Request, Response } from 'express';
 import { prisma, isDatabaseConnected } from '../db/client.js';
 import { getPipelineSteps } from '../orchestrator/registry.js';
 import { runPipeline } from '../orchestrator/runner.js';
-import { PipelineContext } from '../orchestrator/types.js';
-import { config } from '../config/index.js';
-import { MERGEGATE_THRESHOLD } from '../ccep/constants.js';
+import { buildInitialContext } from '../orchestrator/build-context.js';
 import { logger } from '../utils/logger.js';
 import { authenticateJWT, requireRole } from '../middleware/auth.js';
 import {
@@ -79,31 +77,15 @@ async function triggerWebhookPipeline(
     },
   });
 
-  const ctx: PipelineContext = {
+  const ctx = buildInitialContext(pipelineType, {
     runId: pipelineRun.id,
     externalTicketId: params.externalTicketId,
     alertId: params.alertId,
     ticketTitle: params.ticketTitle,
     ticketDescription: params.ticketDescription,
     actionType: params.actionType || (pipelineType === 'MERGEGATE' ? 'merge_pr' : 'status_change'),
-    threshold: pipelineType === 'MERGEGATE' ? MERGEGATE_THRESHOLD : config.ccepThreshold,
-    kbMatches: [],
-    llmResponse: '',
-    geminiConfidence: 0,
-    groqConfidence: 0,
-    cosineSimilarity: 0,
-    modelConfidence: 0,
-    dualModelAgreed: true,
-    guardrailFlags: [],
-    guardrailFlagCount: 0,
-    normalizedGuardrailScore: 0,
-    historicalErrorRate: 0,
-    actionReversibilityWeight: 0,
-    ccepScore: 0,
-    decision: 'PENDING',
-    stepResults: {},
     metadata: { ...params.metadata, source: 'INBOUND_WEBHOOK' },
-  };
+  });
 
   setImmediate(async () => {
     try {
