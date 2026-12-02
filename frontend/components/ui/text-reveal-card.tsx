@@ -1,67 +1,13 @@
 "use client";
 
-import React, { useEffect, useRef, useState, memo } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
-interface StarSpec {
-  topPct: number;
-  leftPct: number;
-  dx: number;
-  dy: number;
-  opacity: number;
-  duration: number;
-}
-
-const Stars = memo(function Stars() {
-  const [stars, setStars] = useState<StarSpec[]>([]);
-
-  // Client-only star generation avoids Next.js SSR Math.random() hydration mismatches
-  useEffect(() => {
-    const generated: StarSpec[] = Array.from({ length: 64 }, () => ({
-      topPct: Math.random() * 100,
-      leftPct: Math.random() * 100,
-      dx: Math.random() * 2 - 1,
-      dy: Math.random() * 2 - 1,
-      opacity: Math.random() * 0.7 + 0.25,
-      duration: Math.random() * 8 + 14,
-    }));
-    setStars(generated);
-  }, []);
-
-  return (
-    <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
-      {stars.map((s, i) => (
-        <motion.span
-          key={`star-${i}`}
-          animate={{
-            top: `calc(${s.topPct}% + ${s.dy}px)`,
-            left: `calc(${s.leftPct}% + ${s.dx}px)`,
-            opacity: [s.opacity, 0.95, 0.2],
-            scale: [1, 1.25, 0.85],
-          }}
-          transition={{
-            duration: s.duration,
-            repeat: Infinity,
-            ease: "linear",
-          }}
-          style={{
-            position: "absolute",
-            top: `${s.topPct}%`,
-            left: `${s.leftPct}%`,
-            width: "2px",
-            height: "2px",
-            backgroundColor: "white",
-            borderRadius: "9999px",
-            zIndex: 1,
-          }}
-          className="inline-block"
-        />
-      ))}
-    </div>
-  );
-});
-
+/**
+ * Clean non-gradient TextRevealCard built on framer-motion + Tailwind 3.4.
+ * Compares uncalibrated single-prompt LLM confidence against NexAgent's CCEP gate.
+ */
 export function TextRevealCard({
   text,
   revealText,
@@ -116,8 +62,6 @@ export function TextRevealCard({
     setIsMouseOver(true);
   }
 
-  const rotateDeg = (widthPercentage - 50) * 0.1;
-
   return (
     <div
       ref={cardRef}
@@ -130,55 +74,43 @@ export function TextRevealCard({
         if (e.touches[0]) handlePointerUpdate(e.touches[0].clientX);
       }}
       className={cn(
-        "bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 border border-slate-800/80 w-full rounded-2xl p-6 md:p-8 relative overflow-hidden shadow-xl select-none",
+        "bg-white border border-slate-200 w-full rounded-2xl p-6 md:p-8 relative overflow-hidden shadow-subtle select-none",
         className
       )}
     >
       {children}
 
-      <div className="h-28 md:h-32 relative flex items-center overflow-hidden mt-2">
-        {/* Revealed Layer */}
+      <div className="h-24 md:h-28 relative flex items-center overflow-hidden mt-3 rounded-xl border border-slate-200 bg-slate-50 px-5">
+        {/* Revealed Solid Contrast Layer */}
         <motion.div
           style={{ width: "100%" }}
-          animate={
-            isMouseOver
-              ? {
-                  opacity: widthPercentage > 0 ? 1 : 0,
-                  clipPath: `inset(0 ${100 - widthPercentage}% 0 0)`,
-                }
-              : {
-                  opacity: widthPercentage > 0 ? 1 : 0,
-                  clipPath: `inset(0 ${100 - widthPercentage}% 0 0)`,
-                }
-          }
-          transition={isMouseOver ? { duration: 0 } : { duration: 0.4 }}
-          className="absolute bg-slate-950 z-20 will-change-transform py-4"
+          animate={{
+            opacity: widthPercentage > 0 ? 1 : 0,
+            clipPath: `inset(0 ${100 - widthPercentage}% 0 0)`,
+          }}
+          transition={isMouseOver ? { duration: 0 } : { duration: 0.35 }}
+          className="absolute inset-0 bg-slate-900 z-20 will-change-transform flex items-center px-5"
         >
-          <p
-            style={{ textShadow: "4px 4px 15px rgba(56,189,248,0.35)" }}
-            className="text-xl sm:text-3xl md:text-4xl font-extrabold font-display text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-sky-200 to-indigo-300 leading-tight"
-          >
+          <p className="text-lg sm:text-2xl md:text-3xl font-bold font-display text-white leading-tight">
             {revealText}
           </p>
         </motion.div>
 
-        {/* Moving Scanline Beam */}
+        {/* Clean Solid Scanline Divider */}
         <motion.div
           animate={{
             left: `${widthPercentage}%`,
-            rotate: `${rotateDeg}deg`,
             opacity: widthPercentage > 0 ? 1 : 0,
           }}
-          transition={isMouseOver ? { duration: 0 } : { duration: 0.4 }}
-          className="h-32 w-[4px] bg-gradient-to-b from-transparent via-cyan-400 to-transparent absolute z-50 will-change-transform shadow-[0_0_16px_rgba(34,211,238,0.8)]"
+          transition={isMouseOver ? { duration: 0 } : { duration: 0.35 }}
+          className="h-full w-[2px] bg-slate-900 absolute top-0 bottom-0 z-30 will-change-transform"
         />
 
         {/* Default Unhovered Text */}
-        <div className="overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,white,transparent)] py-4">
-          <p className="text-xl sm:text-3xl md:text-4xl font-extrabold font-display bg-clip-text text-transparent bg-gradient-to-b from-slate-300 to-slate-500 leading-tight">
+        <div className="relative z-10">
+          <p className="text-lg sm:text-2xl md:text-3xl font-bold font-display text-slate-400 leading-tight">
             {text}
           </p>
-          <Stars />
         </div>
       </div>
     </div>
@@ -193,7 +125,7 @@ export function TextRevealCardTitle({
   className?: string;
 }) {
   return (
-    <h2 className={cn("text-white text-base md:text-lg font-bold font-display mb-1.5", className)}>
+    <h2 className={cn("text-slate-900 text-base md:text-lg font-bold font-display mb-1", className)}>
       {children}
     </h2>
   );
@@ -207,7 +139,7 @@ export function TextRevealCardDescription({
   className?: string;
 }) {
   return (
-    <p className={cn("text-slate-400 text-xs md:text-sm max-w-2xl leading-relaxed", className)}>
+    <p className={cn("text-slate-500 text-xs md:text-sm max-w-3xl leading-relaxed", className)}>
       {children}
     </p>
   );

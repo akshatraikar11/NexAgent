@@ -42,19 +42,10 @@ export default function SignupPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-b from-slate-50 via-white to-slate-100 relative overflow-hidden">
-      <div
-        className="fixed top-1/4 -left-16 w-[340px] h-[340px] rounded-full bg-gradient-to-br from-cyan-400/20 to-indigo-400/10 blur-[90px] pointer-events-none"
-        aria-hidden="true"
-      />
-      <div
-        className="fixed bottom-1/4 -right-16 w-[320px] h-[320px] rounded-full bg-gradient-to-br from-indigo-400/20 to-sky-400/10 blur-[90px] pointer-events-none"
-        aria-hidden="true"
-      />
-
-      <div className="max-w-md w-full mx-auto rounded-2xl p-6 md:p-8 shadow-elevated bg-white border border-slate-200/90 relative z-10 animate-scale-in">
+    <div className="min-h-screen flex items-center justify-center p-4 bg-[#f8fafc]">
+      <div className="max-w-md w-full mx-auto rounded-2xl p-6 md:p-8 shadow-elevated bg-white border border-slate-200 animate-scale-in">
         <div className="flex items-center gap-3 mb-2">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-950 via-slate-800 to-cyan-600 flex items-center justify-center shadow-subtle">
+          <div className="w-10 h-10 rounded-xl bg-slate-900 flex items-center justify-center shadow-subtle">
             <span className="text-white font-bold text-lg font-display">N</span>
           </div>
           <div>
@@ -125,7 +116,7 @@ export default function SignupPage() {
           )}
 
           <button
-            className="bg-gradient-to-br relative group/btn from-slate-950 via-slate-900 to-slate-800 flex items-center justify-center gap-1.5 w-full text-white rounded-xl h-10 text-sm font-semibold shadow-[0px_1px_0px_0px_#ffffff40_inset,0px_-1px_0px_0px_#ffffff40_inset] hover:from-slate-900 hover:to-slate-950 transition-all disabled:opacity-60"
+            className="bg-slate-900 hover:bg-slate-800 relative group/btn flex items-center justify-center gap-1.5 w-full text-white rounded-xl h-10 text-sm font-semibold transition-colors disabled:opacity-60"
             type="submit"
             disabled={loading}
           >
@@ -140,7 +131,7 @@ export default function SignupPage() {
             <BottomGradient />
           </button>
 
-          <div className="bg-gradient-to-r from-transparent via-slate-200 to-transparent my-4 h-[1px] w-full" />
+          <div className="bg-slate-200 my-4 h-[1px] w-full" />
 
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500">

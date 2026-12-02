@@ -74,7 +74,7 @@ export default function TriagePage() {
 
   return (
     <AppShell>
-      <div className="space-y-6 max-w-5xl">
+      <div className="space-y-6 w-full">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -348,7 +348,7 @@ export default function TriagePage() {
                           <span>Score</span><span>Threshold {activeThreshold.toFixed(2)}</span>
                         </div>
                         <div className="h-2.5 bg-secondary rounded-full overflow-hidden relative">
-                          <div className={`h-full rounded-full score-bar-fill ${result.decision === "ESCALATE" ? "bg-gradient-to-r from-amber-400 to-amber-500" : "bg-gradient-to-r from-emerald-400 to-emerald-500"}`}
+                          <div className={`h-full rounded-full score-bar-fill ${result.decision === "ESCALATE" ? "bg-amber-500" : "bg-emerald-600"}`}
                             style={{ width: `${Math.min(result.ccepScore * 100, 100)}%` }} />
                           <div className="absolute top-0 bottom-0 w-0.5 bg-primary/50" style={{ left: `${Math.min(activeThreshold * 100, 100)}%` }} />
                         </div>

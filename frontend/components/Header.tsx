@@ -4,12 +4,11 @@ import { ReactNode, useEffect, useState, useRef, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  LogOut, Bell, Search, X, CheckCircle2, AlertTriangle, ArrowRight,
-  GitBranch, GitMerge, Rocket, Ticket, BookOpen, Brain, Clock, Link2,
-  LineChart, ScrollText, Settings, BarChart3, Sliders, Sparkles, Check
+  LogOut, Bell, Search, X, CheckCircle2, ArrowRight, Check
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { api, type Notification } from "@/lib/api";
+import { NEXAGENT_COMMANDS } from "@/lib/commands";
 
 const titles: Record<string, { title: string; sub: string }> = {
   "/":               { title: "Overview",                sub: "Autonomous incident triage & telemetry" },
@@ -31,30 +30,6 @@ const titles: Record<string, { title: string; sub: string }> = {
   "/correlation":    { title: "Alert Correlation",       sub: "Incident grouping & noise reduction" },
   "/analytics":      { title: "Pipeline Telemetry",      sub: "Auto-resolution rates & step latencies" },
 };
-
-const COMMANDS = [
-  // Pipelines
-  { label: "MergeGate PR Review", href: "/mergegate", category: "Pipelines", icon: GitMerge, desc: "Autonomous GitHub PR risk assessment & merge" },
-  { label: "CI Test Triage", href: "/ci", category: "Pipelines", icon: GitBranch, desc: "Flaky vs regression analysis on GitHub Actions" },
-  { label: "Build / Deploy Triage", href: "/build-deploy", category: "Pipelines", icon: Rocket, desc: "Docker infra timeout vs configuration triage" },
-  { label: "Live Incidents Response", href: "/incidents", category: "Pipelines", icon: AlertTriangle, desc: "Sentry outages, P0-P3 severity, Slack & PagerDuty" },
-  { label: "Ticket Triage & Host Fix", href: "/triage", category: "Pipelines", icon: Ticket, desc: "Jira Cloud triage & Windows 11 host remediation" },
-
-  // AI Intelligence
-  { label: "Approvals & Overrides", href: "/approvals", category: "AI Intelligence", icon: CheckCircle2, desc: "Review held decisions and tune CCEP signals" },
-  { label: "Knowledge Base", href: "/knowledge-base", category: "AI Intelligence", icon: BookOpen, desc: "Search and manage ChromaDB vector runbooks" },
-  { label: "KM Analytics (SECI)", href: "/knowledge-analytics", category: "AI Intelligence", icon: Brain, desc: "Tacit-to-explicit knowledge spiral metrics" },
-  { label: "SLA Guard", href: "/sla", category: "AI Intelligence", icon: Clock, desc: "Live countdowns and response target monitoring" },
-  { label: "Alert Correlation", href: "/correlation", category: "AI Intelligence", icon: Link2, desc: "Root cause clustering and cascading noise reduction" },
-  { label: "Pipeline Telemetry", href: "/analytics", category: "AI Intelligence", icon: LineChart, desc: "Decision trends, latencies and resolution rates" },
-
-  // Operations
-  { label: "Audit Trail", href: "/audit", category: "Platform Ops", icon: ScrollText, desc: "Cryptographic activity and decision change logs" },
-  { label: "Platform Settings & Webhooks", href: "/settings", category: "Platform Ops", icon: Settings, desc: "Inbound webhook listeners, weights & thresholds" },
-  { label: "CCEP Engine Math", href: "/ccep", category: "Platform Ops", icon: BarChart3, desc: "Multi-signal radar explainability & verification" },
-  { label: "Model Weight Drift", href: "/weight-drift", category: "Platform Ops", icon: Sliders, desc: "Historical weight drift and convergence chart" },
-  { label: "Setup Wizard", href: "/onboarding", category: "Platform Ops", icon: Sparkles, desc: "Guided organization and policy configuration" },
-];
 
 export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
   const pathname = usePathname();
@@ -191,13 +166,14 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
   }, [isPaletteOpen]);
 
   // Filter commands by search
-  const filteredCommands = COMMANDS.filter((cmd) => {
+  const filteredCommands = NEXAGENT_COMMANDS.filter((cmd) => {
     const q = searchQuery.toLowerCase().trim();
     if (!q) return true;
     return (
       cmd.label.toLowerCase().includes(q) ||
       cmd.category.toLowerCase().includes(q) ||
-      cmd.desc.toLowerCase().includes(q)
+      cmd.desc.toLowerCase().includes(q) ||
+      Boolean(cmd.keywords?.some((k) => k.includes(q)))
     );
   });
 

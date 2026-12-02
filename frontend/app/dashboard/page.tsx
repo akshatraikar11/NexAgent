@@ -89,7 +89,7 @@ export default function DashboardPage() {
 
   return (
     <AppShell>
-      <div className="space-y-6 max-w-6xl">
+      <div className="space-y-6 w-full">
         {error && <p className="text-destructive text-sm animate-fade-in">{error}</p>}
 
         {/* Metric strip */}

@@ -96,7 +96,7 @@ export default function KnowledgeBasePage() {
 
   return (
     <AppShell>
-      <div className="space-y-6 max-w-5xl animate-slide-up">
+      <div className="space-y-6 w-full animate-slide-up">
         {error && <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-600">{error}</div>}
         {addSuccess && <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-sm text-emerald-700">{addSuccess}</div>}
 

@@ -51,7 +51,7 @@ export default function CCEPPage() {
 
   return (
     <AppShell>
-      <div className="space-y-6 max-w-5xl">
+      <div className="space-y-6 w-full">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Decision selector */}
           <Card className="lg:col-span-1">
@@ -142,11 +142,11 @@ export default function CCEPPage() {
                   <CardHeader><CardTitle>Signal Contributions (w1–w4)</CardTitle></CardHeader>
                   <CardContent className="space-y-4">
                     {sb && [
-                      { label: "w1 × (1−modelConfidence)", key: "modelConfidenceContribution", weight: settings?.weights.w1, color: "bg-primary", gradient: "from-indigo-400 to-primary" },
-                      { label: "w2 × historicalErrorRate", key: "historicalErrorRateContribution", weight: settings?.weights.w2, color: "bg-amber-400", gradient: "from-amber-300 to-amber-500" },
-                      { label: "w3 × min(flags,3)/3", key: "guardrailFlagsContribution", weight: settings?.weights.w3, color: "bg-red-400", gradient: "from-red-300 to-red-500" },
-                      { label: "w4 × actionReversibility", key: "actionReversibilityContribution", weight: settings?.weights.w4, color: "bg-violet-400", gradient: "from-violet-300 to-violet-500" },
-                    ].map(({ label, key, weight, gradient }) => {
+                      { label: "w1 × (1−modelConfidence)", key: "modelConfidenceContribution", weight: settings?.weights.w1, color: "bg-slate-900" },
+                      { label: "w2 × historicalErrorRate", key: "historicalErrorRateContribution", weight: settings?.weights.w2, color: "bg-amber-500" },
+                      { label: "w3 × min(flags,3)/3", key: "guardrailFlagsContribution", weight: settings?.weights.w3, color: "bg-rose-500" },
+                      { label: "w4 × actionReversibility", key: "actionReversibilityContribution", weight: settings?.weights.w4, color: "bg-blue-600" },
+                    ].map(({ label, key, weight, color }) => {
                       const val = (sb as Record<string, number>)[key] ?? 0;
                       const maxPossible = weight ?? 0.25;
                       const pct = maxPossible > 0 ? Math.min((val / maxPossible) * 100, 100) : 0;
@@ -157,7 +157,7 @@ export default function CCEPPage() {
                             <span className="font-semibold tabular-nums">{val.toFixed(4)}</span>
                           </div>
                           <div className="h-2 bg-secondary rounded-full overflow-hidden">
-                            <div className={`h-full bg-gradient-to-r ${gradient} rounded-full score-bar-fill`} style={{ width: `${pct}%` }} />
+                            <div className={`h-full ${color} rounded-full score-bar-fill`} style={{ width: `${pct}%` }} />
                           </div>
                         </div>
                       );

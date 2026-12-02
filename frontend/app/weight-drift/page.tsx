@@ -53,7 +53,7 @@ export default function WeightDriftPage() {
 
   return (
     <AppShell>
-      <div className="space-y-6 max-w-5xl">
+      <div className="space-y-6 w-full">
         {error && <p className="text-destructive text-sm">{error}</p>}
 
         {/* Current weights */}

@@ -95,7 +95,7 @@ export default function OverviewPage() {
 
   return (
     <AppShell>
-      <div className="space-y-6 max-w-7xl mx-auto">
+      <div className="space-y-6 w-full">
         {error && (
           <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-sm text-rose-700 animate-fade-in flex items-center justify-between">
             <span>{error}</span>
@@ -103,7 +103,7 @@ export default function OverviewPage() {
           </div>
         )}
 
-        {/* Local CCEP Gate Topology Hero Banner */}
+        {/* Next.js Command Search + Live Telemetry Header */}
         <HeroSplineSection
           activeDecisionsCount={totalCount}
           autoRate={autoRate}
@@ -112,6 +112,7 @@ export default function OverviewPage() {
           modeLabel={modeLabel}
           healthLatency={healthLatency}
           isLive={Boolean(health)}
+          decisions={decisions}
           onRefresh={loadAll}
           isRefreshing={isRefreshing}
         />

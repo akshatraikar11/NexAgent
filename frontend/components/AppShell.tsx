@@ -74,7 +74,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             }
           />
-          <main className="flex-1 p-4 md:p-8 max-w-7xl w-full mx-auto overflow-auto">
+          <main className="flex-1 p-4 md:p-6 lg:p-8 w-full overflow-auto">
             <ErrorBoundary>
               {children}
             </ErrorBoundary>

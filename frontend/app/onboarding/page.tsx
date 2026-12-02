@@ -182,7 +182,7 @@ export default function OnboardingPage() {
       <div className="w-full max-w-2xl space-y-6 animate-slide-up">
         {/* Brand */}
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-primary to-violet-500 flex items-center justify-center shadow-glow-sm">
+          <div className="w-10 h-10 rounded-xl bg-slate-900 flex items-center justify-center shadow-subtle">
             <span className="text-white font-bold text-base">N</span>
           </div>
           <div>

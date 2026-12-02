@@ -81,7 +81,7 @@ export function PointerHighlight({
         >
           <motion.span
             className={cn(
-              "block absolute inset-0 rounded-lg border border-cyan-400/70 bg-cyan-500/10",
+              "block absolute inset-0 rounded-lg border border-slate-300 bg-slate-100/80",
               rectangleClassName
             )}
             initial={{ width: 0, height: 0 }}
@@ -108,7 +108,7 @@ export function PointerHighlight({
               ease: "easeInOut",
             }}
           >
-            <PointerCursor className={cn("h-5 w-5 text-cyan-400", pointerClassName)} />
+            <PointerCursor className={cn("h-5 w-5 text-slate-700", pointerClassName)} />
           </motion.span>
         </motion.span>
       )}

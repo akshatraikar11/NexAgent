@@ -125,7 +125,7 @@ function SidebarInner({
       <div className={cn("py-5 border-b border-slate-200/80 shrink-0", isExpanded ? "px-4" : "px-3")}>
         <div className={cn("flex items-center", isExpanded ? "justify-between" : "justify-center")}>
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-slate-950 via-slate-900 to-cyan-700 flex items-center justify-center shadow-sm shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-slate-900 flex items-center justify-center shadow-sm shrink-0">
               <span className="text-white font-bold text-xs tracking-wider font-display">NX</span>
             </div>
 
