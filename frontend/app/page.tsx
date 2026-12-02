@@ -7,6 +7,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CardSpotlight } from "@/components/ui/card-spotlight";
 import { HeroSplineSection } from "@/components/HeroSplineSection";
+import {
+  TextRevealCard,
+  TextRevealCardTitle,
+  TextRevealCardDescription,
+} from "@/components/ui/text-reveal-card";
 import { api, type Decision, type Settings, type HealthStatus } from "@/lib/api";
 import {
   Cpu, Database, Zap, Server, Bot, Terminal, Layers, Play
@@ -110,6 +115,19 @@ export default function OverviewPage() {
           onRefresh={loadAll}
           isRefreshing={isRefreshing}
         />
+
+        {/* Aceternity Text Reveal: Naive LLM vs Calibrated CCEP Policy */}
+        <TextRevealCard
+          text="Opaque Single-Prompt LLM Confidence (< 0.70)"
+          revealText={`4-Signal CCEP Risk Gate: Score < θ (${activeThreshold.toFixed(2)})`}
+        >
+          <TextRevealCardTitle>
+            Slide across to compare Naive Automation vs. CCEP Policy
+          </TextRevealCardTitle>
+          <TextRevealCardDescription>
+            Standard AI bots rely on uncalibrated model guesses alone. NexAgent fuses LLM uncertainty (w1), category history (w2), guardrails (w3), and reversibility (w4) before touching production systems.
+          </TextRevealCardDescription>
+        </TextRevealCard>
 
         {/* Aceternity Card Spotlight KPI Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 stagger-in">
