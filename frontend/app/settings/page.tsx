@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { StatefulButton } from "@/components/ui/stateful-button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { api, type Settings } from "@/lib/api";
@@ -281,11 +282,17 @@ export default function SettingsPage() {
               </CardContent>
             </Card>
 
-            <div className="flex gap-2">
-              <Button onClick={save} disabled={saving || !wSumOk}>
+            <div className="flex gap-2 items-center">
+              <StatefulButton
+                loading={saving}
+                succeeded={saved}
+                loadingLabel="Saving…"
+                disabled={!wSumOk}
+                onClick={save}
+              >
                 <Save size={14} className="mr-1.5" />
-                {saving ? "Saving…" : "Save Settings"}
-              </Button>
+                Save Settings
+              </StatefulButton>
               <Button variant="outline" onClick={reset}>
                 <RotateCcw size={14} className="mr-1.5" />
                 Reset

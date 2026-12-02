@@ -17,6 +17,7 @@ import { useRef, useEffect, useState, ReactNode } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { StatefulButton } from "@/components/ui/stateful-button";
 import { Play, Square, Clock, Terminal } from "lucide-react";
 import { usePipeline, type StepState } from "@/lib/usePipeline";
 import { api, type RunPipelinePayload, type HealthStatus } from "@/lib/api";
@@ -72,10 +73,16 @@ export function PipelinePageShell({ title, icon, description, controls, buildPay
           {error && (
             <div className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2 animate-fade-in">{error}</div>
           )}
-          <div className="flex gap-2">
-            <Button size="sm" disabled={streaming} loading={streaming} onClick={() => run(buildPayload())}>
+          <div className="flex gap-2 items-center">
+            <StatefulButton
+              size="sm"
+              loading={streaming}
+              succeeded={Boolean(result && !error && !streaming)}
+              loadingLabel="Running…"
+              onClick={() => run(buildPayload())}
+            >
               <Play size={13} className="mr-1.5" />Run Pipeline
-            </Button>
+            </StatefulButton>
             {streaming && (
               <Button size="sm" variant="outline" onClick={stop}>
                 <Square size={13} className="mr-1.5" />Stop

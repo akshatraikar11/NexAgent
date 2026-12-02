@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { Spotlight } from "@/components/ui/spotlight";
 import { SplineScene } from "@/components/ui/spline-scene";
+import { PointerHighlight } from "@/components/ui/pointer-highlight";
 import {
   ShieldCheck,
   Zap,
@@ -88,9 +89,14 @@ export function HeroSplineSection({
           <div className="space-y-3">
             <h1 className="text-3xl md:text-5xl font-extrabold font-display tracking-tight text-white leading-tight">
               Autonomous Triage.{" "}
-              <span className="bg-gradient-to-r from-cyan-400 via-sky-300 to-indigo-400 bg-clip-text text-transparent">
-                Calibrated Human-in-the-Loop.
-              </span>
+              <PointerHighlight
+                rectangleClassName="bg-cyan-500/10 border-cyan-400/60"
+                pointerClassName="text-cyan-400"
+              >
+                <span className="bg-gradient-to-r from-cyan-400 via-sky-300 to-indigo-400 bg-clip-text text-transparent">
+                  Calibrated Human-in-the-Loop.
+                </span>
+              </PointerHighlight>
             </h1>
             <p className="text-slate-400 text-sm md:text-base max-w-xl font-sans leading-relaxed">
               NexAgent actively correlates multi-dimensional alerts, resolves

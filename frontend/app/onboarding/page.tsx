@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { StatefulButton } from "@/components/ui/stateful-button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
@@ -383,9 +384,14 @@ export default function OnboardingPage() {
               Next <ChevronRight size={14} className="ml-1.5" />
             </Button>
           ) : (
-            <Button onClick={finish} disabled={saving || !wSumOk}>
-              {saving ? "Saving…" : "Finish Setup →"}
-            </Button>
+            <StatefulButton
+              loading={saving}
+              loadingLabel="Saving…"
+              disabled={!wSumOk}
+              onClick={finish}
+            >
+              Finish Setup →
+            </StatefulButton>
           )}
         </div>
       </div>

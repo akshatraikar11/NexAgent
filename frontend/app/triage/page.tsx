@@ -5,6 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { StatefulButton } from "@/components/ui/stateful-button";
 import { Input } from "@/components/ui/input";
 import { usePipeline } from "@/lib/usePipeline";
 import { Play, Square, Clock, Zap, Terminal, Radio, Sparkles, CheckCircle2 } from "lucide-react";
@@ -228,11 +229,12 @@ export default function TriagePage() {
             </div>
 
             {error && <div className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2 animate-fade-in">{error}</div>}
-            <div className="flex gap-2">
-              <Button
+            <div className="flex gap-2 items-center">
+              <StatefulButton
                 size="sm"
-                disabled={streaming}
                 loading={streaming}
+                succeeded={Boolean(result && !error && !streaming)}
+                loadingLabel="Running…"
                 onClick={() =>
                   run({
                     pipelineType: "TICKET_TRIAGE",
@@ -244,7 +246,7 @@ export default function TriagePage() {
                 }
               >
                 <Play size={13} className="mr-1.5" />Run Pipeline
-              </Button>
+              </StatefulButton>
               {streaming && (
                 <Button size="sm" variant="outline" onClick={stop}>
                   <Square size={13} className="mr-1.5" />Stop

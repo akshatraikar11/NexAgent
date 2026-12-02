@@ -5,6 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { StatefulButton } from "@/components/ui/stateful-button";
 import { Input } from "@/components/ui/input";
 import { api, type KBEntry } from "@/lib/api";
 import { Search, ToggleLeft, ToggleRight, Plus, X, BookOpen, Sparkles } from "lucide-react";
@@ -193,13 +194,17 @@ export default function KnowledgeBasePage() {
                   />
                 </div>
                 <div className="flex-1" />
-                <Button
+                <StatefulButton
+                  size="sm"
+                  loading={adding}
+                  succeeded={Boolean(addSuccess)}
+                  loadingLabel="Adding…"
                   onClick={addManualEntry}
-                  disabled={adding || !manualTitle.trim() || !manualContent.trim()}
+                  disabled={!manualTitle.trim() || !manualContent.trim()}
                 >
                   <BookOpen size={14} className="mr-1.5" />
-                  {adding ? "Adding…" : "Add to Knowledge Base"}
-                </Button>
+                  Add to Knowledge Base
+                </StatefulButton>
               </div>
             </CardContent>
           )}

@@ -5,6 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { StatefulButton } from "@/components/ui/stateful-button";
 import { Input } from "@/components/ui/input";
 import { api, type AlertGroup } from "@/lib/api";
 import { Link2, AlertTriangle, CheckCircle, GitBranch, RefreshCw, ChevronDown, ChevronRight } from "lucide-react";
@@ -133,9 +134,15 @@ export default function CorrelationPage() {
                 {correlateResult}
               </div>
             )}
-            <Button onClick={correlate} disabled={correlating} size="sm">
-              <Link2 size={13} className="mr-1.5" />{correlating ? "Correlating…" : "Correlate Alert"}
-            </Button>
+            <StatefulButton
+              size="sm"
+              loading={correlating}
+              succeeded={Boolean(correlateResult && !correlateResult.startsWith("Error"))}
+              loadingLabel="Correlating…"
+              onClick={correlate}
+            >
+              <Link2 size={13} className="mr-1.5" />Correlate Alert
+            </StatefulButton>
           </CardContent>
         </Card>
 
