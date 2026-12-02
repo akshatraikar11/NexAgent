@@ -18,16 +18,16 @@ External actors → (HTTPS) → Express API → Prisma/Postgres, ChromaDB, LLM p
 | T06 | LLM input | Prompt injection | T | High | Medium | TrieMatcher + regex scanner, pre-screen | `guardrails.test.ts` |
 | T07 | LLM input | PII exfiltration to LLM | I | Medium | High | Pre-LLM redaction | `guardrails.test.ts` |
 | T08 | Agent tasks | Arbitrary command exec | E | Low | Critical | Hard-coded allowlist; execFile no shell | `host-remediation-failures.test.ts` |
-| T09 | Agent tasks | Task replay / MITM | T | Low | High | HMAC-signed task (B4 pending full impl) | partial |
+| T09 | Agent tasks | Task replay / MITM | T | Low | High | Per-device HMAC-SHA256 task signing (`nonce + expiresAt`) + fail-closed `agent.routes.ts` & `nexagent-agent.mjs` verification | `agent-remediation.test.ts` |
 | T10 | Secrets | Secret committed to git | I | Low | Critical | Gitleaks pre-commit; verify-package | CI |
 | T11 | Queue | DLQ replay by non-admin | E | Low | Medium | requireRole('ADMIN') | `dlq-webhook-queue.test.ts` |
-| T12 | SSRF | Connector URL hijack | S | Low | High | URL allowlist (B4 SSRF guard pending) | pending |
+| T12 | SSRF | Connector URL hijack | S | Low | High | `validateExternalHttpUrl` in `src/utils/url-guard.ts` blocking localhost, RFC1918, CGNAT & IMDS before `fetch()` | `url-guard.test.ts` |
 | T13 | DoS | Pipeline rate exhaustion | D | Medium | Medium | pipelineLimiter (30/10min per user) | `pipeline-queue.test.ts` |
 | T14 | Logs | Secret leakage in logs | I | Low | High | Pino transport; no secret fields logged | config test |
-| T15 | Multi-tenant | Org A reads Org B data | T | Medium | Critical | orgId filter, isolation suite | `org-isolation.test.ts` |
+| T15 | Multi-tenant | Org A reads Org B data | T | Medium | Critical | orgId filters + `withOrgContext` `SET LOCAL "app.org_id"` + Postgres RLS policies | `org-isolation.test.ts`, `rls-isolation.test.ts` |
 
-## Residual risks (PENDING-HUMAN)
+## Residual operational constraints (environment-gated)
 
-- T09: Full HMAC-signed agent task implementation requires per-device key issuance — documented, not yet wired.
-- T12: SSRF guard on connector URLs not yet implemented.
+- T09: Ensure `node agent/nexagent-agent.mjs` connects over HTTPS (`TLS`) in production.
+- T15: Connect production PostgreSQL clients using a non-superuser role (`NOBYPASSRLS`) with `FORCE ROW LEVEL SECURITY` enabled on tenant tables.
 - Rotate all credentials before any public deployment (see `docs/runbooks/rotate-credentials.md`).

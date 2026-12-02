@@ -1,176 +1,209 @@
 {
-  "dataset": "shreyabatra6/it-ticket-triage (real IT tickets, HuggingFace, CC-BY-4.0)",
-  "n_rows": 2000,
-  "n_positives": 793,
-  "n_negatives": 1207,
-  "weights_used": {
+  "dataset": "shreyabatra6/it-ticket-triage",
+  "label_source": "proxy \u2014 escalate_label derived from Priority (Critical/High=1, Medium/Low=0); no independent human escalation labels exist in this dataset",
+  "label_circularity_warning": "baseline_priority_only scores F1=1.000 by construction because it reproduces the label rule exactly. This means the test measures CCEP against its own label definition, not against human escalation judgment. The proper test is a shadow pilot on a company's own data with human-annotated outcomes.",
+  "ccep_formula": "score = w1*(1 - confidence) + w2*category_err + w3*guardrail + w4*reversibility",
+  "total_tickets": 2000,
+  "positive_tickets": 793,
+  "negative_tickets": 1207,
+  "synthetic_weights": {
     "w1": 0.2562,
     "w2": 0.226,
     "w3": 0.1677,
     "w4": 0.3502,
     "threshold": 0.32
   },
-  "cv_5fold": {
-    "accuracy": {
-      "mean": 0.5774,
-      "sd": 0.0263
-    },
-    "precision": {
-      "mean": 0.4827,
-      "sd": 0.0179
-    },
-    "recall": {
-      "mean": 0.8526,
-      "sd": 0.0558
-    },
-    "f1": {
-      "mean": 0.6153,
-      "sd": 0.0146
-    },
-    "theta": {
-      "mean": 0.206,
-      "sd": 0.0049
-    }
+  "domain_fitted_mean_weights": {
+    "w1": 0.8464,
+    "w2": 0.067,
+    "w3": 0.0772,
+    "w4": 0.0094
   },
-  "full_eval": {
-    "train_size": 1600,
-    "test_size": 400,
-    "ccep_balanced": {
-      "accuracy": 0.5875,
-      "precision": 0.4743,
-      "recall": 0.8543,
-      "f1": 0.6099,
-      "missed_escalation_rate": 0.1457,
-      "tp": 129,
-      "fp": 143,
-      "fn": 22,
-      "tn": 106,
-      "n_positives": 151,
-      "theta": 0.21,
-      "accuracy_ci": [
-        0.5425,
-        0.6375
-      ],
-      "precision_ci": [
-        0.4126,
-        0.5433
-      ],
-      "recall_ci": [
-        0.8012,
-        0.9032
-      ],
-      "f1_ci": [
-        0.5519,
-        0.6604
-      ]
+  "cv_5fold": {
+    "ccep_zeroshot_fixed_theta": {
+      "accuracy": 0.6365,
+      "accuracy_std": 0.0221,
+      "precision": 0.5255,
+      "precision_std": 0.0178,
+      "recall": 0.8663,
+      "recall_std": 0.0221,
+      "f1": 0.654,
+      "f1_std": 0.0179,
+      "fn_rate": 0.1337,
+      "fn_rate_std": 0.0221
     },
-    "ccep_safety_first": {
-      "accuracy": 0.6025,
-      "precision": 0.4833,
-      "recall": 0.7682,
-      "f1": 0.5934,
-      "missed_escalation_rate": 0.2318,
-      "tp": 116,
-      "fp": 124,
-      "fn": 35,
-      "tn": 125,
-      "n_positives": 151,
-      "theta": 0.22
+    "ccep_zeroshot_tuned_theta": {
+      "accuracy": 0.649,
+      "accuracy_std": 0.0346,
+      "precision": 0.5374,
+      "precision_std": 0.0316,
+      "recall": 0.8524,
+      "recall_std": 0.0355,
+      "f1": 0.6586,
+      "f1_std": 0.0258,
+      "fn_rate": 0.1476,
+      "fn_rate_std": 0.0355,
+      "mean_theta": 0.324
+    },
+    "ccep_domain_fitted": {
+      "accuracy": 0.819,
+      "accuracy_std": 0.0255,
+      "precision": 0.7634,
+      "precision_std": 0.0411,
+      "recall": 0.7906,
+      "recall_std": 0.0299,
+      "f1": 0.7762,
+      "f1_std": 0.0285,
+      "fn_rate": 0.2094,
+      "fn_rate_std": 0.0299,
+      "mean_theta": 0.45
     },
     "baseline_confidence_only": {
-      "accuracy": 0.62,
-      "precision": 0.3333,
-      "recall": 0.0066,
-      "f1": 0.013,
-      "missed_escalation_rate": 0.9934,
-      "tp": 1,
-      "fp": 2,
-      "fn": 150,
-      "tn": 247,
-      "n_positives": 151,
-      "theta": 0.1,
-      "accuracy_ci": [
-        0.575,
-        0.6725
-      ],
-      "precision_ci": [
-        0,
-        1.0
-      ],
-      "recall_ci": [
-        0.0,
-        0.0229
-      ],
-      "f1_ci": [
-        0,
-        0.0441
-      ]
-    },
-    "baseline_priority_only": {
+      "accuracy": 0.837,
+      "accuracy_std": 0.0258,
+      "precision": 0.7898,
+      "precision_std": 0.0353,
+      "recall": 0.8032,
+      "recall_std": 0.0355,
+      "f1": 0.7962,
+      "f1_std": 0.0322,
+      "fn_rate": 0.1968,
+      "fn_rate_std": 0.0355
+    }
+  },
+  "floor_baselines": {
+    "always_escalate": {
+      "accuracy": 0.3965,
+      "precision": 0.3965,
+      "recall": 1.0,
+      "f1": 0.5678,
+      "fn_rate": 0.0,
+      "tp": 793,
+      "fp": 1207,
+      "fn": 0,
+      "tn": 0
+    }
+  },
+  "tautological_baselines": {
+    "priority_only": {
       "accuracy": 1.0,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "missed_escalation_rate": 0.0,
-      "tp": 151,
+      "fn_rate": 0.0,
+      "tp": 793,
       "fp": 0,
       "fn": 0,
-      "tn": 249,
-      "n_positives": 151,
-      "accuracy_ci": [
-        1.0,
-        1.0
-      ],
-      "precision_ci": [
-        1.0,
-        1.0
-      ],
-      "recall_ci": [
-        1.0,
-        1.0
-      ],
-      "f1_ci": [
-        1.0,
-        1.0
-      ]
-    },
-    "baseline_always_escalate": {
-      "accuracy": 0.3775,
-      "precision": 0.3775,
-      "recall": 1.0,
-      "f1": 0.5481,
-      "missed_escalation_rate": 0.0,
-      "tp": 151,
-      "fp": 249,
-      "fn": 0,
-      "tn": 0,
-      "n_positives": 151
+      "tn": 1207,
+      "tautology_note": "baseline_priority_only scores F1=1.000 by construction because it reproduces the label rule exactly. This means the test measures CCEP against its own label definition, not against human escalation judgment. The proper test is a shadow pilot on a company's own data with human-annotated outcomes."
     }
   },
-  "ablation": {
-    "w1_confidence": {
-      "f1": 0.6044,
-      "recall": 0.8146,
-      "precision": 0.4805,
-      "f1_delta_vs_ccep": -0.0055
+  "bootstrap_95ci_domain_fitted": {
+    "f1": {
+      "mean": 0.7757,
+      "ci95": [
+        0.7534,
+        0.7983
+      ]
     },
-    "w2_error_rate": {
+    "recall": {
+      "mean": 0.7908,
+      "ci95": [
+        0.7594,
+        0.8158
+      ]
+    },
+    "accuracy": {
+      "mean": 0.8186,
+      "ci95": [
+        0.8025,
+        0.836
+      ]
+    }
+  },
+  "ablation_5fold": {
+    "full_4_signals": {
+      "f1": 0.7762,
+      "f1_std": 0.0285,
+      "recall": 0.7906,
+      "accuracy": 0.819
+    },
+    "no_confidence": {
+      "f1": 0.6017,
+      "f1_std": 0.0099,
+      "recall": 0.8322,
+      "accuracy": 0.5635
+    },
+    "no_category_err": {
+      "f1": 0.7821,
+      "f1_std": 0.0273,
+      "recall": 0.7767,
+      "accuracy": 0.8285
+    },
+    "no_guardrail": {
+      "f1": 0.7754,
+      "f1_std": 0.0258,
+      "recall": 0.7792,
+      "accuracy": 0.8215
+    },
+    "no_reversibility": {
+      "f1": 0.7765,
+      "f1_std": 0.0267,
+      "recall": 0.8007,
+      "accuracy": 0.817
+    }
+  },
+  "llm_subsample": {
+    "model": "gemini-flash-lite-latest",
+    "sample_size": 60,
+    "positive_rate": 0.4,
+    "cache_file": "results/eval5_llm_cache.json",
+    "prompt_prefix_stripped": true,
+    "always_escalate": {
+      "accuracy": 0.4,
+      "precision": 0.4,
+      "recall": 1.0,
       "f1": 0.5714,
-      "recall": 0.7815,
-      "precision": 0.4504,
-      "f1_delta_vs_ccep": -0.0385
+      "fn_rate": 0.0,
+      "tp": 24,
+      "fp": 36,
+      "fn": 0,
+      "tn": 0
     },
-    "w3_guardrails": {
-      "f1": 0.5835,
-      "recall": 0.9603,
-      "precision": 0.4191,
-      "f1_delta_vs_ccep": -0.0264
+    "naive_gemini_single_prompt": {
+      "accuracy": 0.5,
+      "precision": 0.4318,
+      "recall": 0.7917,
+      "f1": 0.5588,
+      "fn_rate": 0.2083,
+      "tp": 19,
+      "fp": 25,
+      "fn": 5,
+      "tn": 11
     },
-    "w4_reversibility": {
-      "f1": 0.5962,
-      "recall": 0.8212,
-      "precision": 0.4679,
-      "f1_delta_vs_ccep": -0.0137
+    "ccep_gemini_zeroshot_weights_tuned_theta": {
+      "accuracy": 0.55,
+      "precision": 0.4681,
+      "recall": 0.9167,
+      "f1": 0.6197,
+      "fn_rate": 0.0833,
+      "tp": 22,
+      "fp": 25,
+      "fn": 2,
+      "tn": 11,
+      "theta": 0.3
+    },
+    "ccep_gemini_domain_fitted_weights": {
+      "accuracy": 0.5,
+      "precision": 0.4318,
+      "recall": 0.7917,
+      "f1": 0.5588,
+      "fn_rate": 0.2083,
+      "tp": 19,
+      "fp": 25,
+      "fn": 5,
+      "tn": 11,
+      "theta": 0.45
     }
   }
 }

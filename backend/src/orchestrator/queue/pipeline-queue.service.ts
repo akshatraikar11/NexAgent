@@ -49,13 +49,19 @@ export class PipelineQueueService extends EventEmitter {
   private activeWorkers = 0;
   private paused = false;
   private timers = new Set<NodeJS.Timeout>();
+  private dbPollTimer: NodeJS.Timeout | null = null;
+  private heartbeatIntervalMs = 10_000;
+  private markingRunningCount = 0;
   private workerProcessor?: JobProcessor;
   private dbWarningLogged = false;
 
-  constructor(options?: { concurrency?: number }) {
+  constructor(options?: { concurrency?: number; heartbeatIntervalMs?: number }) {
     super();
     if (options?.concurrency) {
       this.concurrency = options.concurrency;
+    }
+    if (options?.heartbeatIntervalMs && options.heartbeatIntervalMs >= 10) {
+      this.heartbeatIntervalMs = options.heartbeatIntervalMs;
     }
     // Min-heap ordering: lowest priority number first (1 before 4).
     // If priorities are equal, earliest createdAt wins (FIFO).
@@ -328,13 +334,34 @@ export class PipelineQueueService extends EventEmitter {
     job.processedAt = new Date().toISOString();
     this.emit('job:started', { jobId: job.id, attempt: job.attempts });
 
-    // Mark RUNNING in database
-    await this.safeDbOperation(async () => {
-      await prisma.queueJob.update({
-        where: { id: job.id },
-        data: { status: 'RUNNING', attempts: job.attempts },
-      });
-    });
+    await this.executeJob(job, { markRunningInDb: true });
+  }
+
+  /**
+   * Executes a claimed or popped QueueJob with periodic DB lease heartbeats.
+   * Shared by both the local MinHeap fast-path and the Postgres SKIP LOCKED worker loop.
+   */
+  private async executeJob(job: QueueJob, options: { markRunningInDb: boolean }): Promise<void> {
+    if (options.markRunningInDb) {
+      this.markingRunningCount++;
+      try {
+        await this.safeDbOperation(async () => {
+          await prisma.queueJob.update({
+            where: { id: job.id },
+            data: { status: 'RUNNING', attempts: job.attempts },
+          });
+        });
+      } finally {
+        this.markingRunningCount--;
+      }
+    }
+
+    const hbTimer = setInterval(() => {
+      void this.heartbeat(job.id).catch(() => {});
+    }, this.heartbeatIntervalMs);
+    if (typeof hbTimer.unref === 'function') {
+      hbTimer.unref();
+    }
 
     try {
       this.emit('job:execute', job);
@@ -354,8 +381,75 @@ export class PipelineQueueService extends EventEmitter {
     } catch (err: any) {
       await this.handleJobFailure(job, err instanceof Error ? err : new Error(String(err)));
     } finally {
+      clearInterval(hbTimer);
       this.activeWorkers--;
       this.processNext();
+    }
+  }
+
+  /**
+   * Single DB lease cycle: reclaims expired RUNNING leases from crashed workers,
+   * then claims ready PENDING jobs via Postgres FOR UPDATE SKIP LOCKED when the local heap is clear.
+   */
+  async pollDbOnce(staleSecs = 60): Promise<number> {
+    if (
+      this.paused ||
+      !this.workerProcessor ||
+      this.activeWorkers >= this.concurrency ||
+      this.markingRunningCount > 0
+    ) {
+      return 0;
+    }
+    if (!(await isDatabaseConnected())) {
+      return 0;
+    }
+
+    const reclaimed = await this.reclaimStaleLeasedJobs(staleSecs);
+    if (reclaimed > 0) {
+      logger.warn({ reclaimed, staleSecs }, '[QUEUE] Reclaimed stale RUNNING DB leases');
+    }
+
+    let leasedCount = 0;
+    while (
+      !this.paused &&
+      this.heap.isEmpty() &&
+      this.markingRunningCount === 0 &&
+      this.activeWorkers < this.concurrency
+    ) {
+      const leased = await this.leaseFromDb();
+      if (!leased) break;
+
+      leasedCount++;
+      this.activeWorkers++;
+      leased.processedAt = new Date().toISOString();
+      this.emit('job:started', { jobId: leased.id, attempt: leased.attempts, leased: true });
+
+      void this.executeJob(leased, { markRunningInDb: false });
+    }
+
+    return leasedCount;
+  }
+
+  /**
+   * Starts periodic Postgres SKIP LOCKED lease & stale-lease reclaim polling.
+   */
+  startDbWorkerLoop(pollMs = 2_000, staleSecs = 60): void {
+    if (this.dbPollTimer) return;
+    this.dbPollTimer = setInterval(() => {
+      void this.pollDbOnce(staleSecs).catch((err) => {
+        logger.warn({ err: err?.message }, '[QUEUE] DB worker poll cycle error');
+      });
+    }, pollMs);
+    if (typeof this.dbPollTimer.unref === 'function') {
+      this.dbPollTimer.unref();
+    }
+    logger.info({ pollMs, staleSecs }, '[QUEUE] Started Postgres SKIP LOCKED lease & reclaim loop');
+  }
+
+  stopDbWorkerLoop(): void {
+    if (this.dbPollTimer) {
+      clearInterval(this.dbPollTimer);
+      this.dbPollTimer = null;
     }
   }
 
@@ -488,6 +582,7 @@ export class PipelineQueueService extends EventEmitter {
   }
 
   clear(): void {
+    this.stopDbWorkerLoop();
     for (const timer of this.timers) {
       clearTimeout(timer);
     }

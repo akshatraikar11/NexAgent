@@ -3,6 +3,8 @@ import { getMCPClient } from './client-factory.js';
 import { MOCK_SENTRY_ALERTS, MOCK_SENTRY_DEFAULT, SentryAlertMock } from './mock-data/sentry.mock.js';
 import { config } from '../config/index.js';
 import { logger } from '../utils/logger.js';
+import { validateExternalHttpUrl } from '../utils/url-guard.js';
+import { FatalError } from '../orchestrator/errors.js';
 
 interface SentryApiIssue {
   id?: string | number;
@@ -85,6 +87,10 @@ export class SentryMCPConnector {
     return (process.env.SENTRY_BASE_URL || config.sentryBaseUrl || 'https://sentry.io').replace(/\/$/, '');
   }
 
+  private get safeBaseUrl(): string {
+    return validateExternalHttpUrl(this.baseUrl).toString().replace(/\/$/, '');
+  }
+
   private get useRealHttp(): boolean {
     return !this.forceFallback && process.env.MOCK_MODE !== 'true' && !!this.authToken;
   }
@@ -112,7 +118,8 @@ export class SentryMCPConnector {
           Accept: 'application/json',
         };
         const encodedId = encodeURIComponent(alertId);
-        const issueRes = await fetch(`${this.baseUrl}/api/0/issues/${encodedId}/`, {
+        const safeBase = this.safeBaseUrl;
+        const issueRes = await fetch(`${safeBase}/api/0/issues/${encodedId}/`, {
           headers,
           signal: AbortSignal.timeout(8000),
         });
@@ -123,7 +130,7 @@ export class SentryMCPConnector {
 
         let latestEvent: SentryApiEvent | null = null;
         try {
-          const eventRes = await fetch(`${this.baseUrl}/api/0/issues/${encodedId}/events/latest/`, {
+          const eventRes = await fetch(`${safeBase}/api/0/issues/${encodedId}/events/latest/`, {
             headers,
             signal: AbortSignal.timeout(8000),
           });
@@ -149,7 +156,7 @@ export class SentryMCPConnector {
           issue.metadata?.value ||
           (issue.culprit ? `Culprit: ${issue.culprit}` : issue.title || alertId);
 
-        logger.info(`[MCP-SENTRY] Real HTTP: fetched issue ${alertId} from ${this.baseUrl}`);
+        logger.info(`[MCP-SENTRY] Real HTTP: fetched issue ${alertId} from ${safeBase}`);
         return {
           alertId: String(issue.id ?? alertId),
           title: issue.title || issue.metadata?.value || alertId,
@@ -164,6 +171,7 @@ export class SentryMCPConnector {
           tags: tagMap,
         };
       } catch (err) {
+        if (err instanceof FatalError) throw err;
         logger.warn({ err }, `[MCP-SENTRY] Real HTTP failed for ${alertId}, falling back`);
       }
     }
@@ -195,7 +203,7 @@ export class SentryMCPConnector {
     if (this.useRealHttp && process.env.SENTRY_ORG) {
       try {
         const org = encodeURIComponent(process.env.SENTRY_ORG.trim());
-        const res = await fetch(`${this.baseUrl}/api/0/organizations/${org}/issues/?limit=${limit}`, {
+        const res = await fetch(`${this.safeBaseUrl}/api/0/organizations/${org}/issues/?limit=${limit}`, {
           headers: { Authorization: `Bearer ${this.authToken}`, Accept: 'application/json' },
           signal: AbortSignal.timeout(8000),
         });
@@ -214,6 +222,7 @@ export class SentryMCPConnector {
           }));
         }
       } catch (err) {
+        if (err instanceof FatalError) throw err;
         logger.warn({ err }, '[MCP-SENTRY] Real HTTP listRecentAlerts failed, falling back');
       }
     }

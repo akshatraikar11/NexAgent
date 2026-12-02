@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db/client.js';
+import { prisma, withOrgContext } from '../db/client.js';
 import { OverrideDecisionInputSchema } from '../schemas/decision.schema.js';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { createNotification } from './notifications.routes.js';
@@ -15,8 +15,8 @@ decisionRouter.get('/', authenticateJWT, async (req: AuthenticatedRequest, res: 
     // Org isolation: members of an org only see that org's decisions.
     // Legacy unscoped callers (no membership / no orgId claim) see everything (single-tenant compat).
     const callerOrgId = req.user?.orgId;
-    const [decisions, total] = await Promise.all([
-      prisma.decision.findMany({
+    const [decisions, total] = await withOrgContext(callerOrgId, async (tx) => {
+      const rows = await tx.decision.findMany({
         ...(callerOrgId ? { where: { orgId: callerOrgId } } : {}),
         orderBy: { createdAt: 'desc' },
         include: {
@@ -26,9 +26,10 @@ decisionRouter.get('/', authenticateJWT, async (req: AuthenticatedRequest, res: 
         },
         take: limit,
         skip,
-      }),
-      prisma.decision.count({ ...(callerOrgId ? { where: { orgId: callerOrgId } } : {}) }),
-    ]);
+      });
+      const count = await tx.decision.count({ ...(callerOrgId ? { where: { orgId: callerOrgId } } : {}) });
+      return [rows, count] as const;
+    });
 
     res.json({ data: decisions, total, page, limit, pages: Math.ceil(total / limit) });
   } catch (error) {

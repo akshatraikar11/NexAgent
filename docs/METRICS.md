@@ -9,8 +9,8 @@
 
 | Metric | Measured Value | Source |
 | :----- | :------------- | :----- |
-| Backend Vitest test files | **44** | `npx vitest run --reporter=json` |
-| Backend Vitest passing tests | **260/260** (0 failed) | `npx vitest run --reporter=json` |
+| Backend Vitest test files | **49** | `npx vitest run --reporter=json` |
+| Backend Vitest passing tests | **286/286** (0 failed) | `npx vitest run --reporter=json` |
 | Backend workflow pipelines | **6** (`TICKET_TRIAGE`, `INCIDENT_RESPONSE`, `KB_SELF_LEARNING`, `CI_TRIAGE`, `BUILD_DEPLOY`, `MERGEGATE`) | `backend/src/orchestrator/registry.ts` |
 | Frontend App Router pages | **20** page routes | `frontend/app/**/page.tsx` |
 
@@ -74,44 +74,30 @@ Lift: **+15.0pp** at constant threshold `0.82` (parameterised illustrative simul
 
 ---
 
-## 5. Real-World Evaluation — External IT Ticket Dataset
+## 5. External Real-World Evaluation (`shreyabatra6/it-ticket-triage`, N=2000)
 
-> Source: [shreyabatra6/it-ticket-triage](https://huggingface.co/datasets/shreyabatra6/it-ticket-triage) · HuggingFace · CC-BY-4.0 · 2,000 real email-format IT support tickets  
-> Evidence: `docs/evidence/real_eval_results.json`  
-> **Important:** `escalate_label` is derived from Priority (Critical/High=1, Medium/Low=0) — this makes the priority-only baseline trivially perfect (tautological). The meaningful comparisons are CCEP vs confidence-only and CCEP vs always-escalate.
+> **Proxy Label Caveat:** proxy â€” escalate_label derived from Priority (Critical/High=1, Medium/Low=0); no independent human escalation labels exist in this dataset. baseline_priority_only scores F1=1.000 by construction because it reproduces the label rule exactly. This means the test measures CCEP against its own label definition, not against human escalation judgment. The proper test is a shadow pilot on a company's own data with human-annotated outcomes.
 
-### 5-fold Stratified Cross-Validation (n=2,000, TF-IDF confidence proxy, no LLM API calls)
+### 5-Fold Cross-Validation (`793` escalate / `1207` auto-resolve)
 
-| Metric | Mean ± SD |
-| :---- | :-------- |
-| Accuracy | **0.577 ± 0.026** |
-| Precision | **0.483 ± 0.018** |
-| Recall | **0.853 ± 0.056** |
-| **F1** | **0.615 ± 0.015** |
-| Optimal theta (per fold) | 0.206 ± 0.005 |
+| Model / Baseline | Accuracy | Precision | Recall | F1 | FN Rate |
+| :--------------- | -------: | --------: | -----: | -: | ------: |
+| Zero-Shot CCEP (`weights.json`, `Î¸=0.32`) | 63.65% | 0.5255 | 0.8663 | **0.6540** | 13.37% |
+| Zero-Shot CCEP (fold-tuned `Î¸=0.324`) | 64.90% | 0.5374 | 0.8524 | 0.6586 | 14.76% |
+| Domain-Fitted CCEP (in-fold LR, `Î¸=0.45`) | 81.90% | 0.7634 | 0.7906 | **0.7762** | 20.94% |
+| Confidence-Only Baseline (`1 - TF-IDF conf`) | 83.70% | 0.7898 | 0.8032 | 0.7962 | 19.68% |
+| Always-Escalate Floor | 39.65% | 0.3965 | 1.0000 | 0.5678 | 0.00% |
+| ~~Priority-Only~~ *(tautological)* | ~~100.00%~~ | ~~1.0000~~ | ~~1.0000~~ | ~~1.0000~~ | ~~0.00%~~ |
 
-### Operating Points (held-out 400 rows, train=1600)
+- Learned domain mean weights: `w1=0.8464, w2=0.067, w3=0.0772, w4=0.0094`
+- 5-Fold Signal Ablation (Domain-Fitted CCEP): `full=0.7762`, `no_confidence=0.6017` (`-0.1745`), `no_category_err=0.7821`, `no_guardrail=0.7754`, `no_reversibility=0.7765`
 
-| Approach | theta | Accuracy | Precision | Recall | Missed-Esc | F1 | F1 95% CI |
-| :------- | :---- | :------- | :-------- | :----- | :--------- | :- | :-------- |
-| **CCEP balanced** | 0.21 | 58.8% | 47.4% | **85.4%** | 14.6% | **0.610** | [0.552, 0.660] |
-| **CCEP safety-first** | 0.22 | 60.3% | 48.3% | 76.8% | 23.2% | 0.593 | — |
-| Confidence-only baseline | 0.10 | 62.0% | 33.3% | 0.7% | 99.3% | 0.013 | [0.000, 0.044] |
-| Always-escalate | — | 37.8% | 37.8% | 100% | 0% | 0.548 | — |
+### Live LLM Stratified Subsample (`N=60` via `gemini-flash-lite-latest`)
 
-### Ablation — F1 delta from dropping each signal
+| Model on 60 Real IT Tickets | Accuracy | Precision | Recall | F1 |
+| :--------------------------------- | -------: | --------: | -----: | -: |
+| Always-Escalate Floor | 40.00% | 0.4000 | 1.0000 | 0.5714 |
+| Naive Single-Prompt Gemini (`escalate` boolean) | 50.00% | 0.4318 | 0.7917 | 0.5588 |
+| **CCEP + Real Gemini (`weights.json`, `Î¸=0.3`)** | **55.00%** | **0.4681** | **0.9167** | **0.6197** |
+| CCEP + Real Gemini (TF-IDF-fitted `w`, `Î¸=0.45`) | 50.00% | 0.4318 | 0.7917 | 0.5588 |
 
-| Signal dropped | F1 | ? vs full CCEP |
-| :------------- | :- | :------------- |
-| w2 historical_error_rate (dropped) | 0.571 | **-0.039** (largest) |
-| w3 guardrail_score (dropped) | 0.584 | -0.026 |
-| w4 reversibility (dropped) | 0.596 | -0.014 |
-| w1 model_confidence (dropped) | 0.604 | -0.006 (smallest, TF-IDF proxy) |
-
-> All four signals contribute. w2 (error rate) is the largest individual contributor with this proxy; w1 (confidence) will rank higher with real LLM calls where it correlates directly with ticket complexity.
-
-### Limitations
-
-- Confidence signal (w1) is a bag-of-words TF-IDF proxy — not real Gemini+Groq dual-model output. With real LLM calls the CCEP recall and F1 are expected to improve (see eval2_summary.json for LLM-backed Condition A: 86.7% accuracy).
-- Priority-only baseline scores F1=1.000 because `escalate_label` was derived from Priority — this baseline answers a different question (can you reproduce the mapping?) not "can you decide escalation independently?".
-- Single annotator; second annotator pending (see `data/annotator2_template.csv`).

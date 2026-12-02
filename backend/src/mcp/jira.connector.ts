@@ -10,6 +10,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { getMCPClient } from './client-factory.js';
 import { MOCK_JIRA_ISSUES, MOCK_JIRA_DEFAULT_ISSUE, JiraIssueMock } from './mock-data/jira.mock.js';
 import { classifyHttpError, classifyNetworkError } from '../utils/http-retry.js';
+import { FatalError } from '../orchestrator/errors.js';
+import { validateExternalHttpUrl } from '../utils/url-guard.js';
 import { logger } from '../utils/logger.js';
 
 export class JiraMCPConnector {
@@ -22,6 +24,9 @@ export class JiraMCPConnector {
   }
 
   private get baseUrl(): string | undefined { return process.env.JIRA_BASE_URL; }
+  private get safeBaseUrl(): string {
+    return validateExternalHttpUrl(this.baseUrl ?? '').toString().replace(/\/$/, '');
+  }
   private get authHeader(): string | undefined {
     const email = process.env.JIRA_EMAIL;
     const token = process.env.JIRA_API_TOKEN;
@@ -45,8 +50,9 @@ export class JiraMCPConnector {
   public async getIssue(issueKey: string): Promise<JiraIssueMock> {
     // ── Real HTTP ──────────────────────────────────────────────────────────
     if (this.useRealHttp) {
+      const safeBase = this.safeBaseUrl;
       try {
-        const res = await fetch(`${this.baseUrl}/rest/api/3/issue/${issueKey}`, {
+        const res = await fetch(`${safeBase}/rest/api/3/issue/${issueKey}`, {
           headers: { Authorization: this.authHeader!, Accept: 'application/json' },
           signal: AbortSignal.timeout(8000),
         });
@@ -95,6 +101,7 @@ export class JiraMCPConnector {
           created: new Date().toISOString(),
         };
       } catch (err) {
+        if (err instanceof FatalError) throw err;
         logger.warn({ err }, `[MCP-JIRA] Real HTTP failed for ${issueKey}, falling back`);
       }
     }
@@ -119,8 +126,9 @@ export class JiraMCPConnector {
   public async createComment(issueKey: string, commentBody: string): Promise<{ success: boolean; commentId: string }> {
     // ── Real HTTP ──────────────────────────────────────────────────────────
     if (this.useRealHttp) {
+      const safeBase = this.safeBaseUrl;
       try {
-        const res = await fetch(`${this.baseUrl}/rest/api/3/issue/${issueKey}/comment`, {
+        const res = await fetch(`${safeBase}/rest/api/3/issue/${issueKey}/comment`, {
           method: 'POST',
           headers: { Authorization: this.authHeader!, 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify({ body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: commentBody }] }] } }),

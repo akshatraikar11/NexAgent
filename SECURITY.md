@@ -34,6 +34,7 @@ We follow coordinated disclosure. We will credit researchers in release notes un
 | Secrets | Never in code/logs; env or Docker secrets; `verify-package` blocks commits |
 | Webhooks | HMAC-SHA256 (GitHub, Sentry), timing-safe compare, 5-min replay window |
 | Input validation | Zod schemas on every route; pre-LLM PII screen; guardrail scanner |
-| Agent tasks | Allowlist-only actions, HMAC-signed tasks, nonce cache prevents replay |
+| Outbound SSRF | `validateExternalHttpUrl` blocks localhost, RFC1918, CGNAT, and IMDS endpoints in HTTP connectors |
+| Agent tasks | Allowlist-only actions, per-device HMAC-SHA256 verification before OS execution, fail-closed backend |
 | Transport | TLS enforced in production; `secure` cookie flag; HSTS via helmet |
 | Dependency scanning | `npm audit` + Trivy in CI; Gitleaks pre-commit |

@@ -34,5 +34,7 @@ export function bootstrapQueueWorkers(options?: { reloadFromDb?: boolean }): voi
     pipelineQueue.reloadPendingJobs().catch((err) => {
       logger.warn({ err: err?.message }, '[QUEUE-BOOTSTRAP] Could not reload pending jobs on startup');
     });
+    // Actively poll Postgres SKIP LOCKED leases & reclaim stale leases from crashed workers
+    pipelineQueue.startDbWorkerLoop();
   }
 }

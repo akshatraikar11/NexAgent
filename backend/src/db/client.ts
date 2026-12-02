@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, Prisma } from '@prisma/client';
 import { logger } from '../utils/logger.js';
 
 declare global {
@@ -6,11 +6,42 @@ declare global {
   var prismaGlobal: PrismaClient | undefined;
 }
 
+const SAFE_ORG_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
+
 export const prisma =
   globalThis.prismaGlobal ??
   new PrismaClient({
     log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
   });
+
+/**
+ * Runs `fn` inside a Postgres transaction scoped to `orgId` via `SET LOCAL "app.org_id"`.
+ * Prevents tenant state leakage across pooled connections and enforces strict orgId validation.
+ */
+export async function withOrgContext<T>(
+  orgId: string | null | undefined,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  options: { strictEmpty?: boolean } = {}
+): Promise<T> {
+  if (orgId) {
+    if (!SAFE_ORG_ID_REGEX.test(orgId)) {
+      throw new Error(`Invalid orgId for RLS session context: ${orgId}`);
+    }
+    return prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL "app.org_id" = '${orgId}'`);
+      return fn(tx);
+    });
+  }
+
+  if (options.strictEmpty) {
+    return prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL "app.org_id" = ''`);
+      return fn(tx);
+    });
+  }
+
+  return fn(prisma);
+}
 
 if (process.env.NODE_ENV !== 'production') {
   globalThis.prismaGlobal = prisma;

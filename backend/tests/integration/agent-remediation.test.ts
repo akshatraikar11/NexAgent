@@ -22,6 +22,7 @@ interface NexAgentCliModule {
     platform?: string
   ) => Promise<any>;
   enrollAgent: (serverUrl: string, code: string, opts?: any) => Promise<any>;
+  verifyTaskHmac: (task: any, hmacKeyHex: string, deviceId: string) => boolean;
   pollAndExecuteOnce: (state: any, opts?: any) => Promise<any[]>;
 }
 
@@ -264,6 +265,8 @@ describe('Phase 9 — Outbound Endpoint Agent Remediation & Security', () => {
         name: 'e2e-workstation',
         platform: 'win32',
       });
+      expect(typeof state.hmacKey).toBe('string');
+      expect(state.hmacKey.length).toBeGreaterThanOrEqual(32);
       createdDeviceIds.push(state.deviceId);
 
       // Start AgentExecutor waiting for the remote agent
@@ -434,6 +437,7 @@ describe('Phase 9 — Outbound Endpoint Agent Remediation & Security', () => {
           serverUrl: srv.baseUrl,
           deviceId: enrollRes.body.deviceId,
           deviceToken: enrollRes.body.deviceToken,
+          hmacKey: enrollRes.body.hmacKey,
         },
         {
           platform: 'win32',
@@ -454,5 +458,107 @@ describe('Phase 9 — Outbound Endpoint Agent Remediation & Security', () => {
     } finally {
       await srv.close();
     }
+  });
+
+  it('verifies task HMAC signatures on agent and fails closed on missing or invalid signatures', async () => {
+    const agentMod = await loadAgentModule();
+    const createRes = await request(app)
+      .post('/agent/enrollments')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ ttlSeconds: 300 });
+    createdEnrollmentIds.push(createRes.body.id);
+
+    const enrollRes = await request(app)
+      .post('/agent/enroll')
+      .send({ code: createRes.body.code, name: 'hmac-strict-box', platform: 'win32' });
+    expect(enrollRes.status).toBe(201);
+    expect(typeof enrollRes.body.hmacKey).toBe('string');
+    createdDeviceIds.push(enrollRes.body.deviceId);
+
+    // 1. Agent side rejects tampered task signature BEFORE calling commandRunner
+    let commandRunnerCalled = false;
+    let agentPostedBody: any = null;
+    const tamperedProcessed = await agentMod.pollAndExecuteOnce(
+      {
+        serverUrl: 'http://fake-server.local',
+        deviceId: enrollRes.body.deviceId,
+        deviceToken: enrollRes.body.deviceToken,
+        hmacKey: enrollRes.body.hmacKey,
+      },
+      {
+        platform: 'win32',
+        commandRunner: async () => {
+          commandRunnerCalled = true;
+          return { stdout: '', stderr: '' };
+        },
+        fetchImpl: async (url: string, init?: any) => {
+          if (url.endsWith('/agent/tasks')) {
+            return new Response(
+              JSON.stringify({
+                tasks: [
+                  {
+                    id: 'tampered-task-1',
+                    action: 'FLUSH_DNS',
+                    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+                    nonce: 'deadbeef00001111',
+                    signature: '00'.repeat(32),
+                  },
+                ],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          agentPostedBody = JSON.parse(init.body);
+          return new Response(JSON.stringify({ error: 'INVALID_SIGNATURE' }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        },
+      }
+    );
+
+    expect(commandRunnerCalled).toBe(false);
+    expect(tamperedProcessed[0].ok).toBe(false);
+    expect(tamperedProcessed[0].verificationPassed).toBe(false);
+    expect(agentPostedBody.serviceStatus).toBe('REJECTED');
+
+    // 2. Server side fails closed (401) when enrolled device omits signature/nonce or sends forged signature
+    const task = await prisma.agentTask.create({
+      data: {
+        deviceId: enrollRes.body.deviceId,
+        action: 'FLUSH_DNS',
+        status: 'RUNNING',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    const missingSigRes = await request(app)
+      .post(`/agent/tasks/${task.id}/result`)
+      .set('Authorization', `Bearer ${enrollRes.body.deviceToken}`)
+      .send({
+        executed: true,
+        dnsFlushed: true,
+        gatewayPing: true,
+        verificationPassed: true,
+      });
+    expect(missingSigRes.status).toBe(401);
+    expect(missingSigRes.body.error).toBe('MISSING_SIGNATURE');
+
+    const badSigRes = await request(app)
+      .post(`/agent/tasks/${task.id}/result`)
+      .set('Authorization', `Bearer ${enrollRes.body.deviceToken}`)
+      .send({
+        executed: true,
+        dnsFlushed: true,
+        gatewayPing: true,
+        verificationPassed: true,
+        nonce: 'abc123',
+        signature: 'ff'.repeat(32),
+      });
+    expect(badSigRes.status).toBe(401);
+    expect(badSigRes.body.error).toBe('INVALID_SIGNATURE');
+
+    const dbTaskAfter = await prisma.agentTask.findUnique({ where: { id: task.id } });
+    expect(dbTaskAfter?.status).toBe('RUNNING');
   });
 });

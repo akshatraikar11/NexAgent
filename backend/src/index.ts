@@ -45,6 +45,7 @@ const server = app.listen(config.port, () => {
 // ── Graceful shutdown: stop leasing, finish in-flight jobs, then exit ────────
 async function shutdown(signal: string) {
   logger.info(`[SHUTDOWN] ${signal} received — stopping queue and closing server`);
+  pipelineQueue.stopDbWorkerLoop();
   pipelineQueue.pauseProcessing();
 
   // Wait up to 30s for active workers to finish

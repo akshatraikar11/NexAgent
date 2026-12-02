@@ -8,14 +8,14 @@
 - Mode: `MOCK_MODE=true` (no real LLM calls; local Postgres + in-memory queue)
 - Workers: 1 (single process, `npm run dev`)
 
-## Coverage (ccep/ + orchestrator/ + auth routes) — 2026-12-01
+## Coverage (ccep/ + orchestrator/ + auth routes) — 2026-12-02
 
 | Metric | Value | Source |
 |---|---|---|
-| Statements | **85.12%** | `docs/evidence/coverage/coverage-summary.json` |
-| Branches | **80.62%** | `docs/evidence/coverage/coverage-summary.json` |
-| Functions | **94.73%** | `docs/evidence/coverage/coverage-summary.json` |
-| Lines | **85.12%** | `docs/evidence/coverage/coverage-summary.json` |
+| Statements | **85.82%** | `docs/evidence/coverage/coverage-summary.json` |
+| Branches | **80.58%** | `docs/evidence/coverage/coverage-summary.json` |
+| Functions | **95.31%** | `docs/evidence/coverage/coverage-summary.json` |
+| Lines | **85.82%** | `docs/evidence/coverage/coverage-summary.json` |
 
 Thresholds enforced in `vitest.config.ts`; CI fails if they drop.
 

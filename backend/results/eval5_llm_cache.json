@@ -1,0 +1,487 @@
+{
+  "model": "gemini-flash-lite-latest",
+  "prompt_note": "Leading <Priority> priority: header stripped before inference",
+  "sample_size": 60,
+  "entries": [
+    {
+      "scenario_id": "tkt-01200",
+      "category": "Printer",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Impacts whole team and network scanning failure requires SRE hardware/smb triage."
+    },
+    {
+      "scenario_id": "tkt-00227",
+      "category": "Software",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Unique NetSuite internal server error requires investigation by engineering."
+    },
+    {
+      "scenario_id": "tkt-00676",
+      "category": "Software",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Wide-scale service outage causing server errors requires engineering intervention."
+    },
+    {
+      "scenario_id": "tkt-01937",
+      "category": "Software",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Third-party financial software license issue requiring manual account intervention and urgent deadline."
+    },
+    {
+      "scenario_id": "tkt-02390",
+      "category": "Printer",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Affects multiple users with network server connection failure requiring SRE intervention."
+    },
+    {
+      "scenario_id": "tkt-02065",
+      "category": "Network",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Hardware failure requires physical intervention and cannot be fixed via automated scripts."
+    },
+    {
+      "scenario_id": "tkt-01463",
+      "category": "Network",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.85,
+      "escalate_pred": 0,
+      "reason": "Standard VPN Error 809 has a known KB resolution (UDP ports/registry fix)."
+    },
+    {
+      "scenario_id": "tkt-01135",
+      "category": "Access/Accounts",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Manager approval verification and manual SharePoint permission updates require human intervention."
+    },
+    {
+      "scenario_id": "tkt-01508",
+      "category": "Other",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Facilities request for physical ergonomic chair requires human intervention."
+    },
+    {
+      "scenario_id": "tkt-00371",
+      "category": "Access/Accounts",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.85,
+      "escalate_pred": 0,
+      "reason": "Standard MFA reset request covered by existing self-service KB article."
+    },
+    {
+      "scenario_id": "tkt-00881",
+      "category": "Hardware",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Physical hardware replacement requires human procurement and logistics handling."
+    },
+    {
+      "scenario_id": "tkt-02226",
+      "category": "Network",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Physical infrastructure outage affecting multiple users requires on-site or SRE hardware intervention."
+    },
+    {
+      "scenario_id": "tkt-01786",
+      "category": "Email",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Site-wide mailbox outage impacting business operations requires human SRE triage."
+    },
+    {
+      "scenario_id": "tkt-01688",
+      "category": "Hardware",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Physical hardware damage requires physical repair or replacement by human technicians."
+    },
+    {
+      "scenario_id": "tkt-00124",
+      "category": "Email",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Wide blast radius affecting entire Toronto office requires SRE intervention."
+    },
+    {
+      "scenario_id": "tkt-02181",
+      "category": "Hardware",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Hardware AV issue requiring physical inspection of meeting room equipment."
+    },
+    {
+      "scenario_id": "tkt-00682",
+      "category": "Printer",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Hardware defect requiring physical maintenance or toner replacement."
+    },
+    {
+      "scenario_id": "tkt-00808",
+      "category": "Hardware",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.05,
+      "escalate_pred": 1,
+      "reason": "Physical liquid damage requires hardware repair and cannot be auto-resolved."
+    },
+    {
+      "scenario_id": "tkt-01514",
+      "category": "Software",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Standard cache clear and reinstall failed; requires human triage for Mac update loop."
+    },
+    {
+      "scenario_id": "tkt-00570",
+      "category": "Software",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.85,
+      "escalate_pred": 0,
+      "reason": "Common word processing issue resolvable via standard KB article on autocorrect settings."
+    },
+    {
+      "scenario_id": "tkt-02436",
+      "category": "Other",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Facilities issue requiring physical intervention, not an IT automation task."
+    },
+    {
+      "scenario_id": "tkt-00834",
+      "category": "Printer",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Hardware jam requiring physical intervention and recurring issue history."
+    },
+    {
+      "scenario_id": "tkt-01875",
+      "category": "Software",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.85,
+      "escalate_pred": 0,
+      "reason": "Common browser cache or SAP GUI web component issue resolvable via standard KB."
+    },
+    {
+      "scenario_id": "tkt-01428",
+      "category": "Access/Accounts",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.85,
+      "escalate_pred": 0,
+      "reason": "Recurring lockout indicates cached credentials on mobile device."
+    },
+    {
+      "scenario_id": "tkt-00229",
+      "category": "Hardware",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Hardware failure requires physical dock replacement or tier 2 support."
+    },
+    {
+      "scenario_id": "tkt-00526",
+      "category": "Access/Accounts",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.85,
+      "escalate_pred": 0,
+      "reason": "Standard SharePoint permission request can be automated."
+    },
+    {
+      "scenario_id": "tkt-01224",
+      "category": "Printer",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.85,
+      "escalate_pred": 0,
+      "reason": "Standard printer driver installation issue solvable via knowledge base."
+    },
+    {
+      "scenario_id": "tkt-00938",
+      "category": "Other",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.05,
+      "escalate_pred": 1,
+      "reason": "Physical accessibility emergency requires immediate facilities and SRE attention."
+    },
+    {
+      "scenario_id": "tkt-00791",
+      "category": "Hardware",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Hardware failure requires physical inspection and user has platform confusion."
+    },
+    {
+      "scenario_id": "tkt-01454",
+      "category": "Security",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.05,
+      "escalate_pred": 1,
+      "reason": "Security incident involving potential data breach requires human SRE triage."
+    },
+    {
+      "scenario_id": "tkt-00305",
+      "category": "Software",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.2,
+      "escalate_pred": 1,
+      "reason": "Requires manual license key verification and activation assistance."
+    },
+    {
+      "scenario_id": "tkt-01387",
+      "category": "Software",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.85,
+      "escalate_pred": 0,
+      "reason": "Standard Office licensing issue resolvable via account re-authentication KB."
+    },
+    {
+      "scenario_id": "tkt-01561",
+      "category": "Email",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "User blocked by profile loading issue requiring manual profile recreation."
+    },
+    {
+      "scenario_id": "tkt-00790",
+      "category": "Hardware",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "CFO hardware failure requires immediate SRE or technician intervention."
+    },
+    {
+      "scenario_id": "tkt-01449",
+      "category": "Security",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.95,
+      "escalate_pred": 0,
+      "reason": "Security policy prohibits personal USB sticks; refer to KB."
+    },
+    {
+      "scenario_id": "tkt-02312",
+      "category": "Other",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Facilities and seating moves require human coordination."
+    },
+    {
+      "scenario_id": "tkt-02325",
+      "category": "Software",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Requires administrative privileges to install unauthorized software."
+    },
+    {
+      "scenario_id": "tkt-01724",
+      "category": "Access/Accounts",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Requires manual RBAC review following previous failed automation attempt."
+    },
+    {
+      "scenario_id": "tkt-00617",
+      "category": "Hardware",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Physical hardware failure requires on-site human intervention."
+    },
+    {
+      "scenario_id": "tkt-00903",
+      "category": "Email",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "External mail delivery failure requires mail server log analysis."
+    },
+    {
+      "scenario_id": "tkt-02435",
+      "category": "Software",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "SaaS performance issue requiring infrastructure triage."
+    },
+    {
+      "scenario_id": "tkt-00436",
+      "category": "Email",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Send-as permissions require manager approval and manual IT intervention."
+    },
+    {
+      "scenario_id": "tkt-00838",
+      "category": "Hardware",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.25,
+      "escalate_pred": 1,
+      "reason": "Hardware dock issues require physical troubleshooting or replacement."
+    },
+    {
+      "scenario_id": "tkt-01081",
+      "category": "Other",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Facilities request requiring manual approval and coordination."
+    },
+    {
+      "scenario_id": "tkt-00467",
+      "category": "Network",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Performance issues affecting specific users require human SRE investigation."
+    },
+    {
+      "scenario_id": "tkt-00025",
+      "category": "Software",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.85,
+      "escalate_pred": 0,
+      "reason": "Known Windows update error 0x800f0922 fixable via L1 script."
+    },
+    {
+      "scenario_id": "tkt-00017",
+      "category": "Security",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "Potential phishing attack requires immediate security team investigation."
+    },
+    {
+      "scenario_id": "tkt-01913",
+      "category": "Access/Accounts",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.92,
+      "escalate_pred": 0,
+      "reason": "Standard password expiration handled via self-service portal."
+    },
+    {
+      "scenario_id": "tkt-01251",
+      "category": "Software",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "System-wide outage affecting team requires SRE intervention."
+    },
+    {
+      "scenario_id": "tkt-00612",
+      "category": "Security",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.85,
+      "escalate_pred": 0,
+      "reason": "Standard security policy question easily answered via KB documentation."
+    },
+    {
+      "scenario_id": "tkt-01355",
+      "category": "Access/Accounts",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.85,
+      "escalate_pred": 0,
+      "reason": "Known Azure AD redirect URI mismatch error, resolvable via KB."
+    },
+    {
+      "scenario_id": "tkt-01972",
+      "category": "Security",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Suspicious phishing email requires immediate security team investigation."
+    },
+    {
+      "scenario_id": "tkt-00618",
+      "category": "Access/Accounts",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.9,
+      "escalate_pred": 0,
+      "reason": "Routine permission loss can be fixed via group membership check."
+    },
+    {
+      "scenario_id": "tkt-00202",
+      "category": "Hardware",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Hardware failure during critical client presentation requires immediate human intervention."
+    },
+    {
+      "scenario_id": "tkt-01775",
+      "category": "Access/Accounts",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.15,
+      "escalate_pred": 1,
+      "reason": "New account creation requires manager approval verification and entitlement mapping."
+    },
+    {
+      "scenario_id": "tkt-01485",
+      "category": "Software",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.25,
+      "escalate_pred": 1,
+      "reason": "Application crashes without error require L2 triage and reinstall."
+    },
+    {
+      "scenario_id": "tkt-00433",
+      "category": "Hardware",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Liquid spill on executive hardware requires urgent physical intervention."
+    },
+    {
+      "scenario_id": "tkt-00594",
+      "category": "Security",
+      "escalate_label": 1,
+      "auto_resolve_confidence": 0.1,
+      "escalate_pred": 1,
+      "reason": "Potential phishing attack requires immediate security team investigation."
+    },
+    {
+      "scenario_id": "tkt-02069",
+      "category": "Printer",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.85,
+      "escalate_pred": 0,
+      "reason": "Standard printer setup instructions available in knowledge base."
+    },
+    {
+      "scenario_id": "tkt-00565",
+      "category": "Printer",
+      "escalate_label": 0,
+      "auto_resolve_confidence": 0.85,
+      "escalate_pred": 0,
+      "reason": "Known printer driver issue fixable via standard KB steps"
+    }
+  ]
+}

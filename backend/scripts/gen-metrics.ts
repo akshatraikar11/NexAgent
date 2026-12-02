@@ -171,6 +171,31 @@ function main() {
     liftPercentagePoints: number;
   };
 
+  const realEvalPath = path.join(BACKEND_ROOT, 'results', 'real_eval_results.json');
+  const realEval = fs.existsSync(realEvalPath)
+    ? (JSON.parse(fs.readFileSync(realEvalPath, 'utf-8')) as {
+        dataset: string;
+        label_source: string;
+        label_circularity_warning: string;
+        total_tickets: number;
+        positive_tickets: number;
+        negative_tickets: number;
+        domain_fitted_mean_weights: { w1: number; w2: number; w3: number; w4: number };
+        cv_5fold: Record<string, any>;
+        floor_baselines: { always_escalate: any };
+        tautological_baselines: { priority_only: any };
+        ablation_5fold: Record<string, any>;
+        llm_subsample?: {
+          model: string;
+          sample_size: number;
+          always_escalate: any;
+          naive_gemini_single_prompt: any;
+          ccep_gemini_zeroshot_weights_tuned_theta: any;
+          ccep_gemini_domain_fitted_weights: any;
+        } | null;
+      })
+    : null;
+
   const vitestStats = getVitestStats();
   const frontendRoutes = countFrontendRoutes(FRONTEND_APP_DIR);
 
@@ -258,6 +283,44 @@ Lift: **+${eval3.liftPercentagePoints.toFixed(1)}pp** at constant threshold \`${
 | Precision | **${eval4Ir ? eval4Ir[1] : 'N/A'}** | \`results/eval_report.md\` |
 | Recall | **${eval4Ir ? eval4Ir[2] : 'N/A'}** | \`results/eval_report.md\` |
 | F1 | **${eval4Ir ? eval4Ir[3] : 'N/A'}** | \`results/eval_report.md\` |
+${
+  realEval
+    ? `
+---
+
+## 5. External Real-World Evaluation (\`${realEval.dataset}\`, N=${realEval.total_tickets})
+
+> **Proxy Label Caveat:** ${realEval.label_source}. ${realEval.label_circularity_warning}
+
+### 5-Fold Cross-Validation (\`${realEval.positive_tickets}\` escalate / \`${realEval.negative_tickets}\` auto-resolve)
+
+| Model / Baseline | Accuracy | Precision | Recall | F1 | FN Rate |
+| :--------------- | -------: | --------: | -----: | -: | ------: |
+| Zero-Shot CCEP (\`weights.json\`, \`θ=${weights.threshold}\`) | ${(realEval.cv_5fold.ccep_zeroshot_fixed_theta.accuracy * 100).toFixed(2)}% | ${realEval.cv_5fold.ccep_zeroshot_fixed_theta.precision.toFixed(4)} | ${realEval.cv_5fold.ccep_zeroshot_fixed_theta.recall.toFixed(4)} | **${realEval.cv_5fold.ccep_zeroshot_fixed_theta.f1.toFixed(4)}** | ${(realEval.cv_5fold.ccep_zeroshot_fixed_theta.fn_rate * 100).toFixed(2)}% |
+| Zero-Shot CCEP (fold-tuned \`θ=${realEval.cv_5fold.ccep_zeroshot_tuned_theta.mean_theta}\`) | ${(realEval.cv_5fold.ccep_zeroshot_tuned_theta.accuracy * 100).toFixed(2)}% | ${realEval.cv_5fold.ccep_zeroshot_tuned_theta.precision.toFixed(4)} | ${realEval.cv_5fold.ccep_zeroshot_tuned_theta.recall.toFixed(4)} | ${realEval.cv_5fold.ccep_zeroshot_tuned_theta.f1.toFixed(4)} | ${(realEval.cv_5fold.ccep_zeroshot_tuned_theta.fn_rate * 100).toFixed(2)}% |
+| Domain-Fitted CCEP (in-fold LR, \`θ=${realEval.cv_5fold.ccep_domain_fitted.mean_theta}\`) | ${(realEval.cv_5fold.ccep_domain_fitted.accuracy * 100).toFixed(2)}% | ${realEval.cv_5fold.ccep_domain_fitted.precision.toFixed(4)} | ${realEval.cv_5fold.ccep_domain_fitted.recall.toFixed(4)} | **${realEval.cv_5fold.ccep_domain_fitted.f1.toFixed(4)}** | ${(realEval.cv_5fold.ccep_domain_fitted.fn_rate * 100).toFixed(2)}% |
+| Confidence-Only Baseline (\`1 - TF-IDF conf\`) | ${(realEval.cv_5fold.baseline_confidence_only.accuracy * 100).toFixed(2)}% | ${realEval.cv_5fold.baseline_confidence_only.precision.toFixed(4)} | ${realEval.cv_5fold.baseline_confidence_only.recall.toFixed(4)} | ${realEval.cv_5fold.baseline_confidence_only.f1.toFixed(4)} | ${(realEval.cv_5fold.baseline_confidence_only.fn_rate * 100).toFixed(2)}% |
+| Always-Escalate Floor | ${(realEval.floor_baselines.always_escalate.accuracy * 100).toFixed(2)}% | ${realEval.floor_baselines.always_escalate.precision.toFixed(4)} | ${realEval.floor_baselines.always_escalate.recall.toFixed(4)} | ${realEval.floor_baselines.always_escalate.f1.toFixed(4)} | 0.00% |
+| ~~Priority-Only~~ *(tautological)* | ~~100.00%~~ | ~~1.0000~~ | ~~1.0000~~ | ~~1.0000~~ | ~~0.00%~~ |
+
+- Learned domain mean weights: \`w1=${realEval.domain_fitted_mean_weights.w1}, w2=${realEval.domain_fitted_mean_weights.w2}, w3=${realEval.domain_fitted_mean_weights.w3}, w4=${realEval.domain_fitted_mean_weights.w4}\`
+- 5-Fold Signal Ablation (Domain-Fitted CCEP): \`full=${realEval.ablation_5fold.full_4_signals.f1.toFixed(4)}\`, \`no_confidence=${realEval.ablation_5fold.no_confidence.f1.toFixed(4)}\` (\`-${(realEval.ablation_5fold.full_4_signals.f1 - realEval.ablation_5fold.no_confidence.f1).toFixed(4)}\`), \`no_category_err=${realEval.ablation_5fold.no_category_err.f1.toFixed(4)}\`, \`no_guardrail=${realEval.ablation_5fold.no_guardrail.f1.toFixed(4)}\`, \`no_reversibility=${realEval.ablation_5fold.no_reversibility.f1.toFixed(4)}\`
+${
+  realEval.llm_subsample
+    ? `
+### Live LLM Stratified Subsample (\`N=${realEval.llm_subsample.sample_size}\` via \`${realEval.llm_subsample.model}\`)
+
+| Model on ${realEval.llm_subsample.sample_size} Real IT Tickets | Accuracy | Precision | Recall | F1 |
+| :--------------------------------- | -------: | --------: | -----: | -: |
+| Always-Escalate Floor | ${(realEval.llm_subsample.always_escalate.accuracy * 100).toFixed(2)}% | ${realEval.llm_subsample.always_escalate.precision.toFixed(4)} | ${realEval.llm_subsample.always_escalate.recall.toFixed(4)} | ${realEval.llm_subsample.always_escalate.f1.toFixed(4)} |
+| Naive Single-Prompt Gemini (\`escalate\` boolean) | ${(realEval.llm_subsample.naive_gemini_single_prompt.accuracy * 100).toFixed(2)}% | ${realEval.llm_subsample.naive_gemini_single_prompt.precision.toFixed(4)} | ${realEval.llm_subsample.naive_gemini_single_prompt.recall.toFixed(4)} | ${realEval.llm_subsample.naive_gemini_single_prompt.f1.toFixed(4)} |
+| **CCEP + Real Gemini (\`weights.json\`, \`θ=${realEval.llm_subsample.ccep_gemini_zeroshot_weights_tuned_theta.theta}\`)** | **${(realEval.llm_subsample.ccep_gemini_zeroshot_weights_tuned_theta.accuracy * 100).toFixed(2)}%** | **${realEval.llm_subsample.ccep_gemini_zeroshot_weights_tuned_theta.precision.toFixed(4)}** | **${realEval.llm_subsample.ccep_gemini_zeroshot_weights_tuned_theta.recall.toFixed(4)}** | **${realEval.llm_subsample.ccep_gemini_zeroshot_weights_tuned_theta.f1.toFixed(4)}** |
+| CCEP + Real Gemini (TF-IDF-fitted \`w\`, \`θ=${realEval.llm_subsample.ccep_gemini_domain_fitted_weights.theta}\`) | ${(realEval.llm_subsample.ccep_gemini_domain_fitted_weights.accuracy * 100).toFixed(2)}% | ${realEval.llm_subsample.ccep_gemini_domain_fitted_weights.precision.toFixed(4)} | ${realEval.llm_subsample.ccep_gemini_domain_fitted_weights.recall.toFixed(4)} | ${realEval.llm_subsample.ccep_gemini_domain_fitted_weights.f1.toFixed(4)} |
+`
+    : ''
+}`
+    : ''
+}
 `;
 
   fs.mkdirSync(path.dirname(METRICS_OUT_PATH), { recursive: true });

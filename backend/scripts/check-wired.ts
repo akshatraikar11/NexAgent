@@ -132,6 +132,18 @@ const CORE_MODULE_CHECKS: ModuleCheck[] = [
     searchRoots: ['backend/src'],
   },
   {
+    name: 'URL SSRF Guard',
+    targetPath: 'backend/src/utils/url-guard.ts',
+    importTokens: ['url-guard'],
+    searchRoots: ['backend/src'],
+  },
+  {
+    name: 'RLS Tenant Helper (withOrgContext)',
+    targetPath: 'backend/src/db/client.ts',
+    importTokens: ['withOrgContext'],
+    searchRoots: ['backend/src'],
+  },
+  {
     name: 'SandboxPreview (Approvals iframe protocol)',
     targetPath: 'frontend/components/ui/SandboxPreview.tsx',
     importTokens: ['SandboxPreview'],

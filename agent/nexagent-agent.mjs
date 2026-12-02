@@ -12,6 +12,7 @@
  */
 
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -245,9 +246,29 @@ export async function enrollAgent(
     serverUrl: cleanServer,
     deviceId: data.deviceId,
     deviceToken: data.deviceToken,
+    ...(data.hmacKey ? { hmacKey: data.hmacKey } : {}),
     name: data.name,
     platform: data.platform,
   };
+}
+
+/**
+ * Verifies a server-issued task HMAC-SHA256 signature using constant-time comparison.
+ * Matches backend signTask payload: taskId|deviceId|action|nonce|expiresAtIso
+ */
+export function verifyTaskHmac(task, hmacKeyHex, deviceId) {
+  if (!hmacKeyHex || !deviceId || !task?.id || !task?.action || !task?.nonce || !task?.expiresAt || !task?.signature) {
+    return false;
+  }
+  const payload = [task.id, deviceId, task.action, task.nonce, task.expiresAt].join('|');
+  const expected = crypto.createHmac('sha256', Buffer.from(hmacKeyHex, 'hex')).update(payload).digest('hex');
+  try {
+    const a = Buffer.from(expected, 'hex');
+    const b = Buffer.from(String(task.signature), 'hex');
+    return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
 }
 
 export async function pollAndExecuteOnce(
@@ -271,7 +292,21 @@ export async function pollAndExecuteOnce(
   const processed = [];
   for (const task of tasks) {
     let resultPayload;
-    if (!ALLOWED_ACTIONS.includes(task.action)) {
+    if (state.hmacKey && !verifyTaskHmac(task, state.hmacKey, state.deviceId)) {
+      resultPayload = {
+        executed: false,
+        platform: `${platform} (${os.release()})`,
+        actionsTaken: [],
+        serviceStatus: 'REJECTED',
+        dnsFlushed: false,
+        gatewayPing: false,
+        commandLogs: [`[Security] Rejected task ${task.id} with missing or invalid HMAC signature`],
+        summary: `Rejected task ${task.id}: invalid HMAC signature`,
+        durationMs: 0,
+        verificationPassed: false,
+        errors: ['Task HMAC signature verification failed'],
+      };
+    } else if (!ALLOWED_ACTIONS.includes(task.action)) {
       resultPayload = {
         executed: false,
         platform: `${platform} (${os.release()})`,
@@ -289,13 +324,19 @@ export async function pollAndExecuteOnce(
       resultPayload = await executeAllowlistedAction(task.action, commandRunner, platform);
     }
 
+    const bodyToSend = {
+      ...resultPayload,
+      ...(task.nonce ? { nonce: task.nonce } : {}),
+      ...(task.signature ? { signature: task.signature } : {}),
+    };
+
     const postRes = await fetchImpl(`${cleanServer}/agent/tasks/${task.id}/result`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${state.deviceToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(resultPayload),
+      body: JSON.stringify(bodyToSend),
       signal: AbortSignal.timeout(10_000),
     });
     processed.push({ taskId: task.id, ok: postRes.ok, verificationPassed: resultPayload.verificationPassed });

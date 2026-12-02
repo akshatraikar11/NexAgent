@@ -243,4 +243,16 @@ This phase resolved all critical/high security audit findings, plugged connector
 | **Outbound Workstation Agent** | Added `AgentDevice`/`AgentTask`/`AgentEnrollment` Prisma models, hashed single-use enrollment + Bearer routes (`/agent/*`), real `AgentExecutor`, and zero-dep `agent/nexagent-agent.mjs`. |
 | **Eval Integrity & Dynamic Metrics** | Removed Eval 2 Condition A test leakage & constant defaults, held Eval 3 simulation constant at `0.82` (`eval3_kb_impact.json`), fixed `demo_all_workflows.ts`, and added `npm run gen:metrics` → `docs/METRICS.md`. |
 
+---
+
+## Production v1.1 & v1.1.1 Hardening Closure
+
+| Item | Resolution |
+| :--- | :--- |
+| **Multi-Tenancy & Postgres RLS (T14)** | Added `Organization` & `Membership` models, `/orgs` routes (`POST/GET /orgs`, `POST /orgs/switch`), `20261202090000_rls_and_contract_phase` RLS policies across all tenant tables, and `withOrgContext()` (`SET LOCAL "app.org_id"`) in `src/db/client.ts` + `decision.routes.ts` with SQLi validation and non-owner RLS proof in `rls-isolation.test.ts`. |
+| **Durable Postgres SKIP LOCKED Worker Loop (T15)** | Wired `startDbWorkerLoop()`, `stopDbWorkerLoop()`, `pollDbOnce()`, `heartbeat()`, and `reclaimStaleLeasedJobs()` across `pipeline-queue.service.ts`, `bootstrap.ts`, and graceful `SIGTERM` drain in `index.ts`; verified concurrent worker skipping and stale-lease recovery against Postgres in `queue-lease-lifecycle.test.ts`. |
+| **End-to-End Agent HMAC Signing (T09)** | Completed `verifyTaskHmac` (`crypto.timingSafeEqual`) before command execution in `agent/nexagent-agent.mjs` and fail-closed `401 MISSING_SIGNATURE`/`INVALID_SIGNATURE` enforcement in `agent.routes.ts` for enrolled HMAC-keyed devices. |
+| **Connector SSRF Guard (T12)** | Added `validateExternalHttpUrl` in `src/utils/url-guard.ts` blocking non-HTTP(S) schemes, embedded creds, loopback, RFC1918, CGNAT, obfuscated IPs, and cloud IMDS endpoints before `fetch()` in `SentryMCPConnector` and `JiraMCPConnector`. |
+| **Eval 5 Real-Data CCEP Alignment & Gemini Subsample** | Fixed TF-IDF L2 normalization, aligned `compute_ccep_score` to `w1*(1 - conf)` matching `scorer.ts`, and fit LogisticRegression inside each CV fold (`F1 = 0.7762`, `Acc = 81.90%` vs `0.5678` Always-Escalate floor on N=2,000), plus 60-ticket live `gemini-flash-lite-latest` evaluation (`F1 = 0.6197` / `91.67%` recall vs `0.5588` / `79.17%` naive Gemini). Priority-proxy circularity remains explicitly disclosed (`eval5_real_data.md`). |
+
 

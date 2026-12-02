@@ -1,5 +1,5 @@
 import { describe, it, expect, afterAll } from 'vitest';
-import { prisma, isDatabaseConnected } from '../../src/db/client.js';
+import { prisma, isDatabaseConnected, withOrgContext } from '../../src/db/client.js';
 
 /**
  * Proves Postgres RLS actually blocks cross-org raw queries.
@@ -58,5 +58,45 @@ describe('Postgres RLS — raw cross-org query isolation', () => {
 
     // Restore: disable FORCE RLS so other tests are unaffected
     await prisma.$executeRawUnsafe(`ALTER TABLE "Category" NO FORCE ROW LEVEL SECURITY`);
+  });
+
+  it('withOrgContext scopes Prisma transactions by app.org_id, blocks strictEmpty leaks, and rejects malformed orgIds', async () => {
+    if (!(await isDatabaseConnected())) return;
+
+    await expect(withOrgContext("org'; DROP TABLE users;--", async () => [])).rejects.toThrow(/Invalid orgId/i);
+
+    await prisma.organization.upsert({ where: { id: orgAId }, create: { id: orgAId, slug: `rls-a-${Date.now()}`, name: 'RLS Org A' }, update: {} });
+    await prisma.organization.upsert({ where: { id: orgBId }, create: { id: orgBId, slug: `rls-b-${Date.now()}`, name: 'RLS Org B' }, update: {} });
+
+    await prisma.$executeRawUnsafe(`ALTER TABLE "Category" FORCE ROW LEVEL SECURITY`);
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL "app.org_id" = '${orgAId}'`);
+        await tx.$executeRaw`
+          INSERT INTO "Category" (id, name, description, "orgId", "totalDecisions", "overrideCount", "createdAt", "updatedAt")
+          VALUES (${catAId}, 'RLS-Test-Cat', 'rls test', ${orgAId}, 0, 0, NOW(), NOW())
+          ON CONFLICT (id) DO NOTHING
+        `;
+      });
+
+      const scopedA = await withOrgContext(orgAId, (tx) =>
+        tx.category.findMany({ where: { id: catAId } })
+      );
+      expect(scopedA.length).toBe(1);
+
+      const scopedB = await withOrgContext(orgBId, (tx) =>
+        tx.category.findMany({ where: { id: catAId } })
+      );
+      expect(scopedB.length).toBe(0);
+
+      const scopedEmpty = await withOrgContext(
+        null,
+        (tx) => tx.category.findMany({ where: { id: catAId } }),
+        { strictEmpty: true }
+      );
+      expect(scopedEmpty.length).toBe(0);
+    } finally {
+      await prisma.$executeRawUnsafe(`ALTER TABLE "Category" NO FORCE ROW LEVEL SECURITY`);
+    }
   });
 });

@@ -282,19 +282,6 @@ agentRouter.post(
         return;
       }
 
-      // Verify HMAC signature when device has a key (new enrollments)
-      const hmacKey = req.agentDevice!.hmacKeyHex;
-      if (hmacKey && parsedResult.nonce && parsedResult.signature) {
-        const valid = verifyTaskSignature(
-          hmacKey, task.id, task.deviceId, task.action,
-          parsedResult.nonce, task.expiresAt.toISOString(), parsedResult.signature
-        );
-        if (!valid) {
-          res.status(401).json({ error: 'INVALID_SIGNATURE', message: 'Task HMAC signature is invalid or expired' });
-          return;
-        }
-      }
-
       if (task.status === 'DONE' || task.status === 'EXPIRED') {
         res.status(409).json({ error: 'INVALID_TASK_STATE', message: `Task is already ${task.status}` });
         return;
@@ -308,6 +295,26 @@ agentRouter.post(
         notifyAgentTaskUpdate(taskId);
         res.status(409).json({ error: 'TASK_EXPIRED', message: 'Task TTL expired before result submission' });
         return;
+      }
+
+      // Fail closed on devices enrolled with an HMAC key (all current enrollments)
+      const hmacKey = req.agentDevice!.hmacKeyHex;
+      if (hmacKey) {
+        if (!parsedResult.nonce || !parsedResult.signature) {
+          res.status(401).json({
+            error: 'MISSING_SIGNATURE',
+            message: 'Task HMAC nonce and signature are required for signed devices',
+          });
+          return;
+        }
+        const valid = verifyTaskSignature(
+          hmacKey, task.id, task.deviceId, task.action,
+          parsedResult.nonce, task.expiresAt.toISOString(), parsedResult.signature
+        );
+        if (!valid) {
+          res.status(401).json({ error: 'INVALID_SIGNATURE', message: 'Task HMAC signature is invalid or expired' });
+          return;
+        }
       }
 
       const nextStatus = parsedResult.executed ? 'DONE' : 'FAILED';
