@@ -118,7 +118,7 @@ export default function ApprovalsPage() {
             ) : decisions.map((dec) => (
               <div key={dec.id}
                 onClick={() => setSelected(selected?.id === dec.id ? null : dec)}
-                className={`glass-card rounded-2xl p-4 cursor-pointer transition-all ${selected?.id === dec.id ? "border-primary/40" : "hover:border-border/60"}`}>
+                className={`light-card rounded-2xl p-4 cursor-pointer transition-all ${selected?.id === dec.id ? "border-primary/40" : "hover:border-border/60"}`}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-1 flex-1 min-w-0">
                     <div className="flex items-center gap-2">

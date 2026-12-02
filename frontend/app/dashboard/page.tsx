@@ -5,12 +5,13 @@ import { AppShell } from "@/components/AppShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { api, type Decision, type Category, type ShadowAgreementSummary } from "@/lib/api";
+import { BarChart3, Activity } from "lucide-react";
 import {
   PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip,
   ResponsiveContainer,
 } from "recharts";
 
-const COLORS = ["#6366f1", "#f59e0b", "#10b981", "#ef4444"];
+const COLORS = ["#1a73e8", "#d97706", "#059669", "#dc2626"];
 
 const TOOLTIP_STYLE = {
   background: "rgba(255,255,255,0.95)",
@@ -108,7 +109,7 @@ export default function DashboardPage() {
               color: "text-cyan-600",
             },
           ].map((m) => (
-            <Card key={m.label} className="glass-card-elevated">
+            <Card key={m.label} className="light-card-elevated">
               <CardContent className="pt-2">
                 <p className={`text-2xl font-bold font-display ${m.color} metric-glow`}>{loading ? "…" : m.value}</p>
                 <p className="text-xs text-muted-foreground mt-1">{m.label}</p>
@@ -119,7 +120,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Shadow Mode Telemetry Card */}
-        <Card className="glass-card border-cyan-500/20 bg-cyan-950/5">
+        <Card className="light-card border-blue-200 bg-blue-50/40">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <div>
               <CardTitle className="text-base flex items-center gap-2">
@@ -194,14 +195,8 @@ export default function DashboardPage() {
                 <BarChart data={scoreDistData}>
                   <XAxis dataKey="range" tick={{ fontSize: 11, fill: "#8b93b3" }} axisLine={false} tickLine={false} />
                   <YAxis tick={{ fontSize: 11, fill: "#8b93b3" }} axisLine={false} tickLine={false} />
-                  <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(99,102,241,0.04)" }} />
-                  <Bar dataKey="count" fill="url(#indigo-gradient)" radius={[6, 6, 0, 0]} />
-                  <defs>
-                    <linearGradient id="indigo-gradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#818cf8" />
-                      <stop offset="100%" stopColor="#6366f1" />
-                    </linearGradient>
-                  </defs>
+                  <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(26,115,232,0.04)" }} />
+                  <Bar dataKey="count" fill="#1a73e8" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </CardContent>
@@ -214,7 +209,7 @@ export default function DashboardPage() {
               {catBarData.length === 0 ? (
                 <div className="text-center py-10 space-y-2">
                   <div className="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center mx-auto">
-                    <span className="text-amber-400 text-lg">◫</span>
+                    <BarChart3 size={18} className="text-amber-600" />
                   </div>
                   <p className="text-sm text-muted-foreground">No categories yet</p>
                 </div>
@@ -223,14 +218,8 @@ export default function DashboardPage() {
                   <BarChart data={catBarData} layout="vertical">
                     <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11, fill: "#8b93b3" }} unit="%" axisLine={false} tickLine={false} />
                     <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: "#8b93b3" }} axisLine={false} tickLine={false} />
-                    <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(99,102,241,0.04)" }} />
-                    <Bar dataKey="overrideRate" fill="url(#amber-gradient)" radius={[0, 6, 6, 0]} />
-                    <defs>
-                      <linearGradient id="amber-gradient" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor="#fbbf24" />
-                        <stop offset="100%" stopColor="#f59e0b" />
-                      </linearGradient>
-                    </defs>
+                    <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(26,115,232,0.04)" }} />
+                    <Bar dataKey="overrideRate" fill="#d97706" radius={[0, 6, 6, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -247,8 +236,8 @@ export default function DashboardPage() {
                 </div>
               ) : recent.length === 0 ? (
                 <div className="text-center py-10 space-y-2">
-                  <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center mx-auto">
-                    <span className="text-primary/50 text-lg">⚡</span>
+                  <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center mx-auto">
+                    <Activity size={18} className="text-slate-600" />
                   </div>
                   <p className="text-sm text-muted-foreground">No activity yet</p>
                 </div>

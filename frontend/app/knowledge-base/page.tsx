@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { StatefulButton } from "@/components/ui/stateful-button";
 import { Input } from "@/components/ui/input";
 import { api, type KBEntry } from "@/lib/api";
-import { Search, ToggleLeft, ToggleRight, Plus, X, BookOpen, Sparkles } from "lucide-react";
+import { Search, ToggleLeft, ToggleRight, Plus, X, BookOpen } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 
 const TOOLTIP_STYLE = {
@@ -121,7 +121,7 @@ export default function KnowledgeBasePage() {
         {/* SECI model note */}
         <Card className="border-primary/20 bg-primary/4">
           <CardContent className="pt-4 flex items-start gap-3">
-            <Sparkles size={18} className="text-primary mt-0.5 shrink-0" />
+            <BookOpen size={18} className="text-primary mt-0.5 shrink-0" />
             <div className="space-y-1">
               <p className="text-sm font-semibold text-foreground">SECI Knowledge Model</p>
               <p className="text-xs text-muted-foreground">
@@ -264,7 +264,7 @@ export default function KnowledgeBasePage() {
                       </div>
                       <div className="flex flex-wrap gap-2 items-center">
                         <Badge variant={isManual ? "default" : "secondary"} className="text-xs">
-                          {isManual ? "📝 Manual" : "🤖 Auto-Learned"}
+                          {isManual ? "Manual" : "Auto-Learned"}
                         </Badge>
                         {entry.sourceTicket && (
                           <Badge variant="outline" className="text-xs">{entry.sourceTicket.title}</Badge>

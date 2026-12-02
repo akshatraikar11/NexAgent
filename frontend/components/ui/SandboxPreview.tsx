@@ -98,13 +98,13 @@ export const SandboxPreview: React.FC<SandboxPreviewProps> = ({
 
   return (
     <div
-      className={`rounded-xl border border-slate-800 bg-slate-950/80 backdrop-blur-md overflow-hidden ${className}`}
+      className={`rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm ${className}`}
     >
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-800 bg-slate-900/50">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-200 bg-slate-50">
         <div className="flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-emerald-400" />
-          <span className="text-xs font-semibold text-slate-200">{title}</span>
-          <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+          <ShieldCheck className="w-4 h-4 text-emerald-600" />
+          <span className="text-xs font-semibold text-slate-900">{title}</span>
+          <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
             {isReady ? "Sandbox Ready" : "Initializing"}
           </span>
         </div>

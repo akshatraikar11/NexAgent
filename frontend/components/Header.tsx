@@ -231,7 +231,7 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
             className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-full px-3 py-1 cursor-default select-none transition-all hover:bg-emerald-100/60"
             title="Live Backend /health Latency"
           >
-            <span className={`w-1.5 h-1.5 rounded-full ${latencyMs !== null ? "bg-emerald-500 glow-pulse" : "bg-rose-500"}`} />
+            <span className={`w-1.5 h-1.5 rounded-full ${latencyMs !== null ? "bg-emerald-500" : "bg-rose-500"}`} />
             <span className="text-[11px] font-mono font-semibold text-emerald-800 tabular-nums">
               {latencyMs !== null ? `${latencyMs}ms API` : "offline"}
             </span>

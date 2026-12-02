@@ -8,7 +8,7 @@ import { StatefulButton } from "@/components/ui/stateful-button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
-import { CheckCircle, ChevronRight, ChevronLeft, Ticket, Clock, Sliders, Sparkles } from "lucide-react";
+import { CheckCircle, ChevronRight, ChevronLeft, Ticket, Clock, Sliders } from "lucide-react";
 
 // ── Step definitions ───────────────────────────────────────────────────────────
 const STEPS = [
@@ -155,7 +155,7 @@ export default function OnboardingPage() {
   if (done) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6">
-        <div className="glass-card rounded-3xl p-10 max-w-md w-full text-center space-y-5 shadow-card-lg">
+        <div className="bg-white border border-slate-200 rounded-2xl p-10 max-w-md w-full text-center space-y-5 shadow-sm">
           <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto">
             <CheckCircle size={28} className="text-emerald-600" />
           </div>
@@ -166,7 +166,7 @@ export default function OnboardingPage() {
           </p>
           <div className="space-y-2">
             <Button className="w-full" onClick={() => router.push("/")}>
-              <Sparkles size={14} className="mr-1.5" />Go to Dashboard
+              Go to Dashboard
             </Button>
             <Button variant="outline" className="w-full" onClick={() => router.push("/triage")}>
               Run First Pipeline
@@ -197,7 +197,7 @@ export default function OnboardingPage() {
             <div key={s.id} className="flex items-center gap-2 flex-1">
               <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold border-2 transition-all ${
                 step > s.id ? "bg-emerald-500 border-emerald-500 text-white" :
-                step === s.id ? "bg-primary border-primary text-white shadow-glow-sm" :
+                step === s.id ? "bg-primary border-primary text-white shadow-sm" :
                 "bg-white border-border text-muted-foreground"
               }`}>
                 {step > s.id ? <CheckCircle size={14} /> : s.id}
@@ -299,7 +299,7 @@ export default function OnboardingPage() {
                 ))}
               </div>
               <p className="text-xs text-muted-foreground bg-secondary/50 rounded-xl p-3">
-                💡 These match industry-standard ITIL SLA targets. P1=1h is recommended for production incidents.
+                These match industry-standard ITIL SLA targets. P1=1h is recommended for production incidents.
                 You can adjust these later from the Settings page.
               </p>
             </CardContent>

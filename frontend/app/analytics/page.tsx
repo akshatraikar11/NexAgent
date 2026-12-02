@@ -9,7 +9,7 @@ import {
   BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip,
   ResponsiveContainer, CartesianGrid, Legend, Cell,
 } from "recharts";
-import { TrendingUp, Zap, Users, BookOpen } from "lucide-react";
+import { TrendingUp, Zap, Users, BookOpen, BarChart3 } from "lucide-react";
 
 const PIPELINE_COLORS: Record<string, string> = {
   TICKET_TRIAGE:     "#6366f1",
@@ -82,7 +82,7 @@ export default function AnalyticsPage() {
             { label: "Human Overrides", value: summary?.totals.humanOverrides ?? "—", icon: <Users size={18} />, color: "text-amber-600", bg: "bg-amber-50" },
             { label: "Active KB Entries", value: summary?.totals.activeKBEntries ?? "—", icon: <BookOpen size={18} />, color: "text-violet-600", bg: "bg-violet-50" },
           ].map((m) => (
-            <Card key={m.label} className="glass-card-elevated">
+            <Card key={m.label} className="light-card-elevated">
               <CardContent className="flex items-center gap-3 pt-0">
                 <div className={`p-2.5 rounded-xl ${m.bg}`}>
                   <span className={m.color}>{m.icon}</span>
@@ -176,14 +176,8 @@ export default function AnalyticsPage() {
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(99,102,241,0.06)" horizontal={false} />
                     <XAxis type="number" tick={{ fontSize: 10, fill: "#8b93b3" }} unit="ms" axisLine={false} tickLine={false} />
                     <YAxis type="category" dataKey="stepName" width={120} tick={{ fontSize: 10, fill: "#8b93b3" }} axisLine={false} tickLine={false} />
-                    <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v) => [`${v}ms`, "Avg Latency"]} cursor={{ fill: "rgba(99,102,241,0.04)" }} />
-                    <Bar dataKey="avgLatencyMs" fill="url(#violet-gradient)" radius={[0, 8, 8, 0]} name="Avg ms" />
-                    <defs>
-                      <linearGradient id="violet-gradient" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor="#a78bfa" />
-                        <stop offset="100%" stopColor="#8b5cf6" />
-                      </linearGradient>
-                    </defs>
+                    <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v) => [`${v}ms`, "Avg Latency"]} cursor={{ fill: "rgba(26,115,232,0.04)" }} />
+                    <Bar dataKey="avgLatencyMs" fill="#1a73e8" radius={[0, 6, 6, 0]} name="Avg ms" />
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -200,8 +194,8 @@ export default function AnalyticsPage() {
                 </div>
               ) : !summary || summary.pipelines.every((p) => p.totalRuns === 0) ? (
                 <div className="text-center py-10 space-y-2">
-                  <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center mx-auto">
-                    <span className="text-primary/40 text-lg">◫</span>
+                  <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center mx-auto">
+                    <BarChart3 size={18} className="text-slate-500" />
                   </div>
                   <p className="text-sm text-muted-foreground">No pipeline runs yet.</p>
                 </div>

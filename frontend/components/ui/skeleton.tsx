@@ -9,7 +9,7 @@ export function Skeleton({ className, style }: { className?: string; style?: Rea
 
 export function CardSkeleton() {
   return (
-    <div className="glass-card rounded-2xl p-6 space-y-3">
+    <div className="light-card rounded-2xl p-6 space-y-3">
       <Skeleton className="h-4 w-1/3" />
       <Skeleton className="h-8 w-1/2" />
       <Skeleton className="h-3 w-2/3" />

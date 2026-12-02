@@ -4,7 +4,7 @@ import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { PipelinePageShell } from "@/components/PipelinePageShell";
 import { Input } from "@/components/ui/input";
-import { AlertTriangle, Radio, ShieldAlert, Sparkles } from "lucide-react";
+import { AlertTriangle, Radio, ShieldAlert } from "lucide-react";
 
 const PRESETS = [
   { id: "INC-8891", t: "Database Connection Timeout in Region US-East-1", d: "High severity alert: PostgreSQL connection pool exhausted. Active connections: 500/500." },
@@ -15,25 +15,25 @@ const PRESETS = [
 
 const TEMPLATES = [
   {
-    name: "💥 Redis OOM Outage",
+    name: "Redis OOM Outage",
     id: "SENTRY-REDIS-901",
     t: "Redis Cluster Out of Memory — Command Rejected",
     d: "OOM command not allowed when used memory > 'maxmemory'. 1,420 user session write requests failing per minute.",
   },
   {
-    name: "💳 Stripe Webhook 500",
+    name: "Stripe Webhook 500",
     id: "SENTRY-PAY-404",
     t: "Stripe Webhook Signature Verification Crash",
     d: "TypeError: Cannot read properties of undefined (reading 'rawBody') at verifyStripeSignature. Dropping payment events.",
   },
   {
-    name: "🔐 Auth Spike",
+    name: "Auth Spike",
     id: "SENTRY-AUTH-112",
     t: "Authentication Gateway Latency Surge > 4000ms",
     d: "JWT verification timeouts on auth-gateway. Cascading 504 Gateway Timeouts across all mobile app clients.",
   },
   {
-    name: "⚠️ Worker Staging CPU",
+    name: "Worker Staging CPU",
     id: "SENTRY-STAGE-05",
     t: "Worker CPU spike on staging cluster",
     d: "Background queue worker CPU reached 85% during test fixture import. Staging only, zero customer impact.",
@@ -59,7 +59,7 @@ export default function IncidentsPage() {
           ticketDescription: description,
           actionType: "prod_deploy",
         })}
-        decisionLabel={(d) => (d === "AUTO_RESOLVE" ? "🟢 AUTO-SUMMARY POSTED" : "🚨 ESCALATE TO SRE ON-CALL")}
+        decisionLabel={(d) => (d === "AUTO_RESOLVE" ? "AUTO-SUMMARY POSTED" : "ESCALATE TO SRE ON-CALL")}
         controls={({ disabled }) => (
           <div className="space-y-3">
             <div className="flex items-center gap-4 text-xs">
@@ -123,7 +123,7 @@ export default function IncidentsPage() {
               <div className="space-y-2 p-2.5 rounded-lg border border-amber-500/30 bg-amber-500/5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
-                    <Sparkles size={12} />
+                    <AlertTriangle size={12} />
                     <span>Quick Production Templates:</span>
                   </div>
                   <div className="flex items-center gap-1 text-[11px] text-muted-foreground">

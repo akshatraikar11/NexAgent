@@ -14,7 +14,9 @@ import {
 } from "@/components/ui/text-reveal-card";
 import { api, type Decision, type Settings, type HealthStatus } from "@/lib/api";
 import {
-  Cpu, Database, Zap, Server, Bot, Terminal, Layers, Play
+  Cpu, Database, Zap, Server, Bot, Terminal, Layers, Play,
+  Ticket, AlertTriangle, GitBranch, Rocket, GitMerge, BookOpen,
+  ArrowRight, ChevronDown
 } from "lucide-react";
 
 function ServiceDot({ status }: { status?: string }) {
@@ -44,6 +46,7 @@ export default function OverviewPage() {
   const [error, setError] = useState("");
   const [lastChecked, setLastChecked] = useState<Date | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
   function loadAll() {
     setIsRefreshing(true);
@@ -329,11 +332,11 @@ export default function OverviewPage() {
               <span className="text-[10px] font-mono text-slate-400">{modeLabel}</span>
             </div>
 
-            <div className="terminal flex-1 p-3 space-y-2 overflow-y-auto max-h-[360px]">
+            <div className="flex-1 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 overflow-y-auto max-h-[360px]">
               {decisions.length === 0 ? (
                 <div className="flex flex-col items-center justify-center text-center py-10 px-3 space-y-3">
-                  <p className="text-xs font-mono text-slate-300">No decisions recorded yet.</p>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs font-mono text-slate-700 font-medium">No decisions recorded yet.</p>
+                  <p className="text-[11px] text-slate-500">
                     Run a pipeline to generate live CCEP scores, guardrail traces, and SSE telemetry.
                   </p>
                   <Link href="/triage">
@@ -346,10 +349,10 @@ export default function OverviewPage() {
                 decisions.slice(0, 6).map((d) => (
                   <div
                     key={d.id}
-                    className="p-2.5 rounded-lg bg-slate-800/60 border border-slate-700/60 space-y-1"
+                    className="p-3 rounded-lg bg-white border border-slate-200 space-y-1 shadow-xs"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-mono text-slate-400">{timeAgo(d.createdAt)} #{d.id.slice(0, 5)}</span>
+                      <span className="text-[10px] font-mono text-slate-500">{timeAgo(d.createdAt)} #{d.id.slice(0, 5)}</span>
                       <Badge
                         variant={
                           d.decision === "AUTO_RESOLVE"
@@ -364,8 +367,8 @@ export default function OverviewPage() {
                         {d.decision}
                       </Badge>
                     </div>
-                    <p className="text-xs text-white font-mono truncate">{d.ticket?.title || d.id}</p>
-                    <p className="text-[10px] text-slate-400 font-mono">CCEP Score: {d.ccepScore.toFixed(3)}</p>
+                    <p className="text-xs text-slate-900 font-mono font-medium truncate">{d.ticket?.title || d.id}</p>
+                    <p className="text-[10px] text-slate-500 font-mono">CCEP Score: {d.ccepScore.toFixed(3)}</p>
                   </div>
                 ))
               )}
@@ -444,6 +447,104 @@ export default function OverviewPage() {
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+
+        {/* Modular 6-Workflow Catalog + Architecture FAQ (ChatDeck-style clean sections) */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 font-display">Orchestrated Workflow Suite</h2>
+              <p className="text-xs text-slate-500">All 6 DAG pipelines share the same audited CCEP escalation policy</p>
+            </div>
+            <Link href="/dashboard" className="text-xs font-medium text-blue-600 hover:underline inline-flex items-center gap-1">
+              Full telemetry <ArrowRight size={12} />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[
+              { href: "/triage", title: "Ticket Triage", tag: "ITIL + Host Agent", desc: "Classify Jira tickets, search KB similarity, run allowlisted workstation remediation, or hold for human approval.", icon: Ticket },
+              { href: "/incidents", title: "Incident Response", tag: "Sentry + PagerDuty", desc: "Correlate P0–P3 alerts, compute blast radius, post Slack summaries, or escalate critical outages to SRE on-call.", icon: AlertTriangle },
+              { href: "/ci", title: "CI Test Triage", tag: "GitHub Actions", desc: "Separate flaky network/timeout test runs from real code regressions using run history flip rates.", icon: GitBranch },
+              { href: "/build-deploy", title: "Build & Deploy", tag: "Docker / Release", desc: "Distinguish transient infra blips from missing secrets or compiler errors before retrying deployments.", icon: Rocket },
+              { href: "/mergegate", title: "MergeGate PR Review", tag: "Hard Preconditions", desc: "Verify CI green checks, PII/injection diff scans, diff bounds, and protected branch rules before merging.", icon: GitMerge },
+              { href: "/knowledge-base", title: "KB Self-Learning", tag: "ChromaDB RAG", desc: "Filter candidate resolutions through quality gates and ingest verified runbooks into the vector index.", icon: BookOpen },
+            ].map((wf) => (
+              <Link
+                key={wf.href}
+                href={wf.href}
+                className="light-card rounded-xl p-5 flex flex-col justify-between space-y-3 group"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700">
+                      <wf.icon size={15} />
+                    </div>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-slate-600">
+                      {wf.tag}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-semibold text-slate-900 font-display group-hover:text-blue-600 transition-colors">
+                    {wf.title}
+                  </h3>
+                  <p className="text-xs text-slate-500 leading-relaxed">{wf.desc}</p>
+                </div>
+                <span className="text-[11px] font-medium text-slate-700 inline-flex items-center gap-1 pt-1">
+                  Open workflow <ArrowRight size={12} className="group-hover:translate-x-0.5 transition-transform" />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        {/* Clean Accordion Reference */}
+        <div className="light-card rounded-2xl p-6 space-y-4">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 font-display">Platform Governance & Architecture FAQ</h3>
+            <p className="text-xs text-slate-500">Core operational guarantees across execution, security, and calibration</p>
+          </div>
+          <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden bg-white">
+            {[
+              {
+                q: "How does CCEP decide between AUTO_RESOLVE and ESCALATE?",
+                a: `Every pipeline evaluates score = w1*(1 - confidence) + w2*category_err + w3*guardrail + w4*reversibility against threshold θ (${activeThreshold.toFixed(2)}), combined with hard safety preconditions (zero PII/injection flags, verified verification checks, and protected-branch rules).`,
+              },
+              {
+                q: "What changes between SHADOW, MOCK, and AUTO execution modes?",
+                a: "MOCK returns deterministic connector fixtures with no outbound network calls. SHADOW runs real LLM + CCEP scoring and records shadowOutcome telemetry without mutating external Jira/GitHub/host systems. AUTO executes approved actions end-to-end.",
+              },
+              {
+                q: "How do human overrides update future automated decisions?",
+                a: "Submitting an override in Approvals creates a unique HumanOverride record, increments Category.overrideCount atomically in Postgres, and shifts time-decayed category error rates (w2) on subsequent runs.",
+              },
+              {
+                q: "How is outbound workstation remediation secured against remote execution risks?",
+                a: "The agent (agent/nexagent-agent.mjs) polls outbound over HTTP(S) without listening ports, verifies per-device HMAC-SHA256 task signatures (taskId|deviceId|action|nonce|expiresAt) before running, and strictly maps enum actions to fixed execFile argument arrays.",
+              },
+            ].map((item, idx) => {
+              const isOpen = openFaqIdx === idx;
+              return (
+                <div key={item.q}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
+                    className="w-full px-4 py-3.5 text-left flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors"
+                  >
+                    <span className="text-xs sm:text-sm font-semibold text-slate-900">{item.q}</span>
+                    <ChevronDown
+                      size={15}
+                      className={`text-slate-500 shrink-0 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <div className="px-4 pb-4 text-xs text-slate-600 leading-relaxed bg-slate-50/60 border-t border-slate-100 pt-3">
+                      {item.a}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

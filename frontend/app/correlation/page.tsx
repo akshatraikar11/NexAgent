@@ -50,8 +50,8 @@ export default function CorrelationPage() {
       });
       setCorrelateResult(
         result.action === "ADDED_TO_GROUP"
-          ? `✓ Added to existing group (similarity: ${(result.similarityScore * 100).toFixed(0)}%)`
-          : `✓ Created new group: ${result.group.title}`
+          ? `Added to existing group (similarity: ${(result.similarityScore * 100).toFixed(0)}%)`
+          : `Created new group: ${result.group.title}`
       );
       load();
     } catch (e) {
@@ -160,7 +160,7 @@ export default function CorrelationPage() {
               <p className="text-sm text-muted-foreground">No open alert groups. Correlate alerts above to create groups.</p>
             </CardContent></Card>
           ) : openGroups.map((g) => (
-            <div key={g.id} className="glass-card rounded-2xl overflow-hidden">
+            <div key={g.id} className="light-card rounded-2xl overflow-hidden">
               <button
                 className="w-full flex items-start justify-between p-4 text-left hover:bg-accent/30 transition-colors"
                 onClick={() => setExpanded(expanded === g.id ? null : g.id)}

@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Home, Ticket, AlertTriangle, BookOpen,
   ClipboardList, ScrollText, Settings, BarChart3, Sliders, LogOut,
   GitBranch, GitMerge, Rocket, Clock, Link2, LineChart, X,
-  Brain, Sparkles, Pin, PinOff
+  Brain, SlidersHorizontal, Pin, PinOff
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
@@ -44,7 +44,7 @@ const navEntries: NavEntry[] = [
   { href: "/settings",            label: "Settings",          icon: Settings },
   { href: "/ccep",                label: "CCEP Engine",       icon: BarChart3 },
   { href: "/weight-drift",        label: "Model Drift",       icon: Sliders },
-  { href: "/onboarding",          label: "Setup Wizard",      icon: Sparkles },
+  { href: "/onboarding",          label: "Setup Wizard",      icon: SlidersHorizontal },
 ];
 
 // Persistent module-level scroll position & pin state across route changes
@@ -110,7 +110,7 @@ function SidebarInner({
     : isDegraded
       ? "bg-amber-50/80 border-amber-200/60"
       : "bg-slate-100/80 border-slate-200";
-  const dotClass = isUp ? "bg-emerald-500 glow-pulse" : isDegraded ? "bg-amber-500" : "bg-rose-500";
+  const dotClass = isUp ? "bg-emerald-500" : isDegraded ? "bg-amber-500" : "bg-rose-500";
   const textClass = isUp ? "text-emerald-800" : isDegraded ? "text-amber-800" : "text-slate-600";
   const statusLabel = reachable === null ? "CHECKING..." : isUp ? "ENGINE ONLINE" : isDegraded ? "DB DEGRADED" : "OFFLINE";
   const rightLabel = health ? `v${health.version}` : "—";

@@ -35,7 +35,7 @@ export default function CCEPPage() {
     );
     const diff = Math.abs(sum - dec.ccepScore);
     if (diff > 0.001) {
-      setAssertionError(`⚠ Dev assertion FAIL: sum(contributions)=${sum} ≠ ccepScore=${dec.ccepScore} (diff=${diff.toFixed(6)})`);
+      setAssertionError(`Dev assertion FAIL: sum(contributions)=${sum} != ccepScore=${dec.ccepScore} (diff=${diff.toFixed(6)})`);
     } else {
       setAssertionError(null);
     }
@@ -116,7 +116,7 @@ export default function CCEPPage() {
                 )}
 
                 {/* Score header */}
-                <Card className="glass-card-elevated">
+                <Card className="light-card-elevated">
                   <CardContent className="pt-4">
                     <div className="grid grid-cols-3 gap-4">
                       <div className="text-center">
@@ -177,14 +177,8 @@ export default function CCEPPage() {
                       <RadarChart data={radarData}>
                         <PolarGrid stroke="rgba(99,102,241,0.10)" />
                         <PolarAngleAxis dataKey="signal" tick={{ fontSize: 11, fill: "#8b93b3" }} />
-                        <Radar name="Contribution" dataKey="value" stroke="#6366f1" fill="url(#radar-gradient)" fillOpacity={0.2} strokeWidth={2} />
-                        <Tooltip contentStyle={{ background: "rgba(255,255,255,0.95)", border: "1px solid rgba(99,102,241,0.15)", borderRadius: "12px", fontSize: 12, backdropFilter: "blur(8px)" }} />
-                        <defs>
-                          <linearGradient id="radar-gradient" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#818cf8" />
-                            <stop offset="100%" stopColor="#6366f1" />
-                          </linearGradient>
-                        </defs>
+                        <Radar name="Contribution" dataKey="value" stroke="#1a73e8" fill="#1a73e8" fillOpacity={0.14} strokeWidth={2} />
+                        <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "10px", fontSize: 12 }} />
                       </RadarChart>
                     </ResponsiveContainer>
                   </CardContent>
@@ -202,7 +196,7 @@ export default function CCEPPage() {
                       { label: "Normalized Guardrail", value: selected.normalizedGuardrailScore.toFixed(4) },
                       { label: "Action Reversibility", value: selected.actionReversibilityWeight.toFixed(4) },
                     ].map(({ label, value }) => (
-                      <div key={label} className="glass-card-interactive rounded-xl p-3">
+                      <div key={label} className="rounded-xl p-3 bg-slate-50 border border-slate-200">
                         <p className="text-muted-foreground">{label}</p>
                         <p className="font-semibold mt-1 tabular-nums font-display">{value}</p>
                       </div>

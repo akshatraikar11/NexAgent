@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { StatefulButton } from "@/components/ui/stateful-button";
 import { Input } from "@/components/ui/input";
 import { usePipeline } from "@/lib/usePipeline";
-import { Play, Square, Clock, Zap, Terminal, Radio, Sparkles, CheckCircle2 } from "lucide-react";
+import { Play, Square, Clock, Zap, Terminal, Radio, CheckCircle2 } from "lucide-react";
 
 const STATUS_CONFIG: Record<string, { color: string; dotColor: string }> = {
   STARTED:   { color: "text-blue-500",    dotColor: "bg-blue-500" },
@@ -18,10 +18,10 @@ const STATUS_CONFIG: Record<string, { color: string; dotColor: string }> = {
 };
 
 const PRESETS = [
-  { key: "JIRA-101", t: "VPN Connection & DNS Cache Failure (Real Host Auto-Fix)", d: "User cannot connect to corporate VPN. Remote Access service (RasMan) and DNS cache degraded on local laptop.", emoji: "⚡" },
-  { key: "JIRA-102", t: "Double Charged Billing Dispute", d: "Customer billed twice for invoice #INV-9921. Urgent refund required.", emoji: "💳" },
-  { key: "JIRA-103", t: "SSL Certificate Expiry — api.company.com", d: "SSL cert expires in 3 days. Auto-renewal failed.", emoji: "🔒" },
-  { key: "JIRA-104", t: "Database High Latency & Drop Warning", d: "Production DB latency spiked above 500ms, us-east-1.", emoji: "🗄️" },
+  { key: "JIRA-101", t: "VPN Connection & DNS Cache Failure (Real Host Auto-Fix)", d: "User cannot connect to corporate VPN. Remote Access service (RasMan) and DNS cache degraded on local laptop." },
+  { key: "JIRA-102", t: "Double Charged Billing Dispute", d: "Customer billed twice for invoice #INV-9921. Urgent refund required." },
+  { key: "JIRA-103", t: "SSL Certificate Expiry — api.company.com", d: "SSL cert expires in 3 days. Auto-renewal failed." },
+  { key: "JIRA-104", t: "Database High Latency & Drop Warning", d: "Production DB latency spiked above 500ms, us-east-1." },
 ];
 
 const JIRA_LIVE_ISSUES = [
@@ -32,25 +32,25 @@ const JIRA_LIVE_ISSUES = [
 
 const IT_TEMPLATES = [
   {
-    name: "⚡ VPN & DNS (Host Auto-Fix)",
+    name: "VPN & DNS (Host Auto-Fix)",
     key: "SCRUM-5",
     t: "VPN Connection & DNS Cache Failure",
     d: "User cannot connect to corporate VPN. Remote Access service (RasMan) and DNS cache degraded on local laptop.",
   },
   {
-    name: "💳 Double Charge (Finance Risk)",
+    name: "Double Charge (Finance Risk)",
     key: "JIRA-BILL-99",
     t: "Double Charged Billing Dispute #INV-8891",
     d: "Customer was charged $1,200 twice for invoice #INV-8891. Requesting immediate credit card reversal.",
   },
   {
-    name: "🔐 AD Account Lockout",
+    name: "AD Account Lockout",
     key: "JIRA-AUTH-42",
     t: "Active Directory Account Locked Out",
     d: "User user@nexagent.ai exceeded 5 invalid login attempts on Okta SSO. Unlock account and issue temporary PIN.",
   },
   {
-    name: "⚠️ Staging Spooler Load",
+    name: "Staging Spooler Load",
     key: "JIRA-DEV-12",
     t: "Print Spooler high CPU on staging print-server",
     d: "Non-critical CPU spike on dev spooler worker pool. Staging environment only, zero customer impact.",
@@ -135,11 +135,11 @@ export default function TriagePage() {
                       setDescription(s.d);
                     }}
                     disabled={streaming}
-                    className={`glass-card-interactive rounded-xl p-2.5 text-left group disabled:opacity-50 disabled:pointer-events-none border transition-colors ${
+                    className={`bg-white hover:bg-slate-50 rounded-xl p-2.5 text-left group disabled:opacity-50 disabled:pointer-events-none border transition-colors ${
                       title === s.t ? "border-primary/50 bg-primary/5" : "border-border"
                     }`}
                   >
-                    <span className="text-lg">{s.emoji}</span>
+                    <span className="text-[10px] font-mono font-semibold text-primary uppercase tracking-wider">{s.key}</span>
                     <p className="text-[11px] font-medium text-foreground mt-1 line-clamp-2 leading-tight">{s.t}</p>
                   </button>
                 ))}
@@ -149,7 +149,7 @@ export default function TriagePage() {
               <div className="space-y-2 p-3 rounded-xl border border-blue-500/30 bg-blue-500/5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
-                    <Sparkles size={12} />
+                    <Terminal size={12} />
                     <span>Real Jira Cloud Tickets & Templates:</span>
                   </div>
                   <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -275,7 +275,7 @@ export default function TriagePage() {
                     return (
                       <div key={s.stepName} className="flex items-center justify-between py-2 border-b border-border/20 last:border-0 step-connector hover:bg-accent/20 rounded-lg transition-colors duration-200 px-2">
                         <div className="flex items-center gap-2.5">
-                          <div className={`w-2 h-2 rounded-full ${cfg.dotColor} ${s.status === "STARTED" ? "glow-pulse" : ""}`} style={{ color: s.status === "STARTED" ? "#3b82f6" : undefined }} />
+                          <div className={`w-2 h-2 rounded-full ${cfg.dotColor} ${s.status === "STARTED" ? "animate-pulse" : ""}`} />
                           <div>
                             <p className="text-sm font-mono font-medium text-foreground">{s.stepName}</p>
                             <p className="text-[11px] text-muted-foreground">{new Date(s.timestamp).toLocaleTimeString()}</p>

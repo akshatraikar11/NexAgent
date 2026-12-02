@@ -34,7 +34,7 @@ export default function BuildDeployPage() {
           actionType: "prod_deploy",
           metadata: { buildId: activeBuildId, workflow },
         })}
-        decisionLabel={(d) => d === "AUTO_RESOLVE" ? "🔁 AUTO-RETRY" : "🚨 ESCALATE TO DEVOPS"}
+        decisionLabel={(d) => d === "AUTO_RESOLVE" ? "AUTO-RETRY" : "ESCALATE TO DEVOPS"}
         controls={({ disabled }) => (
           <div className="space-y-3">
             <div className="flex items-center gap-4 text-xs">
@@ -67,7 +67,7 @@ export default function BuildDeployPage() {
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-muted-foreground">Select Preset</label>
                   <select
-                    className="w-full h-9 rounded-xl border border-border bg-white/80 dark:bg-slate-900 px-3 text-sm"
+                    className="w-full h-9 rounded-xl border border-border bg-white px-3 text-sm"
                     value={buildId}
                     onChange={(e) => {
                       const b = BUILDS.find((x) => x.id === e.target.value);

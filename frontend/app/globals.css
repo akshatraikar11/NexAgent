@@ -59,43 +59,29 @@
   }
 }
 
-/* ── AI-Proof Stripe/Linear Light Shadows & Borders ─────────────────────── */
+/* ── Google / Next.js Clean Bordered Cards ─────────────────────────────── */
 .light-card {
   background: #ffffff;
-  border: 1px solid rgba(0, 0, 0, 0.07);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.03),
-    0 4px 12px rgba(0, 0, 0, 0.02),
-    0 0 0 1px rgba(0, 0, 0, 0.02);
-  transition: all 0.25s var(--ease-spring);
+  border: 1px solid #dadce0;
+  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.06);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .light-card:hover {
-  border-color: rgba(0, 0, 0, 0.12);
-  box-shadow:
-    0 2px 4px rgba(0, 0, 0, 0.04),
-    0 8px 24px -4px rgba(0, 0, 0, 0.06),
-    0 0 0 1px rgba(0, 0, 0, 0.04);
-  transform: translateY(-1px);
+  border-color: #cbd5e1;
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.10);
 }
 
 .light-card-elevated {
   background: #ffffff;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow:
-    0 2px 4px rgba(0, 0, 0, 0.02),
-    0 8px 24px -4px rgba(0, 0, 0, 0.05),
-    0 0 0 1px rgba(0, 0, 0, 0.03);
-  transition: all 0.25s var(--ease-spring);
+  border: 1px solid #dadce0;
+  box-shadow: 0 2px 6px rgba(60, 64, 67, 0.08);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .light-card-elevated:hover {
-  border-color: rgba(0, 0, 0, 0.14);
-  box-shadow:
-    0 4px 8px rgba(0, 0, 0, 0.04),
-    0 16px 32px -4px rgba(0, 0, 0, 0.08),
-    0 0 0 1px rgba(0, 0, 0, 0.04);
-  transform: translateY(-1px);
+  border-color: #cbd5e1;
+  box-shadow: 0 4px 12px rgba(60, 64, 67, 0.10);
 }
 
 /* ── Clean Double-Bezel Architecture (Light Hardware) ────────────────────── */
@@ -182,30 +168,28 @@
   color: #334155;
 }
 
-/* ── Primary Executive CTA Button ───────────────────────────────────────── */
+/* ── Primary Executive CTA Button (Google/Next.js Clean Solid) ────────── */
 .btn-executive {
   background: #0f172a;
   color: #ffffff;
   font-weight: 500;
   border: 1px solid #0f172a;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  transition: all 0.2s var(--ease-spring);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 .btn-executive:hover {
   background: #1e293b;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
-  transform: translateY(-1px);
+  border-color: #1e293b;
 }
 .btn-executive:active {
-  transform: translateY(0);
+  background: #0f172a;
 }
 
-/* ── Developer Terminal (Professional Technical Console) ────────────────── */
+/* ── Structured Step & Execution Log Viewer (Google Cloud Console Light) ─ */
 .terminal {
-  background: #0b1120;
-  border: 1px solid #1e293b;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
   border-radius: 0.75rem;
-  box-shadow: 0 8px 24px -4px rgba(15, 23, 42, 0.15);
   position: relative;
   overflow: hidden;
 }
@@ -215,8 +199,8 @@
   align-items: center;
   gap: 6px;
   padding: 8px 12px;
-  border-bottom: 1px solid #1e293b;
-  background: #0f172a;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f1f5f9;
 }
 
 .terminal-dot {
@@ -230,13 +214,13 @@
   font-family: 'JetBrains Mono', monospace;
   font-size: 11px;
   line-height: 1.6;
-  color: #cbd5e1;
+  color: #1e293b;
 }
 
-.terminal-line-started   { color: #38bdf8; }
-.terminal-line-completed { color: #34d399; }
-.terminal-line-failed    { color: #fb7185; }
-.terminal-line-retrying  { color: #fbbf24; }
+.terminal-line-started   { color: #1a73e8; }
+.terminal-line-completed { color: #047857; }
+.terminal-line-failed    { color: #dc2626; }
+.terminal-line-retrying  { color: #b45309; }
 
 /* ── Animations ─────────────────────────────────────────────────────────── */
 .shimmer {
@@ -281,7 +265,7 @@
 }
 
 .glow-pulse {
-  animation: glowPulse 2s ease-in-out infinite;
+  opacity: 1;
 }
 
 /* ── Section Separator ──────────────────────────────────────────────────── */

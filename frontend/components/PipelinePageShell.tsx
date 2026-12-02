@@ -115,7 +115,7 @@ export function PipelinePageShell({ title, icon, description, controls, buildPay
                   return (
                     <div key={s.stepName} className="flex items-center justify-between py-2 border-b border-border/20 last:border-0 step-connector hover:bg-accent/20 rounded-lg transition-colors duration-200 px-2">
                       <div className="flex items-center gap-2.5">
-                        <div className={`w-2 h-2 rounded-full ${cfg.dotColor} ${s.status === "STARTED" ? "glow-pulse" : ""}`} style={{ color: s.status === "STARTED" ? "#3b82f6" : undefined }} />
+                        <div className={`w-2 h-2 rounded-full ${cfg.dotColor} ${s.status === "STARTED" ? "animate-pulse" : ""}`} />
                         <div>
                           <div className="flex items-center gap-1.5">
                             <p className="text-sm font-mono font-medium text-foreground">{s.stepName}</p>
