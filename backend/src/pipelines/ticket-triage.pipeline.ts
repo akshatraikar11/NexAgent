@@ -1,5 +1,6 @@
 import { Step, PipelineContext } from '../orchestrator/types.js';
 import { JiraMCPConnector } from '../mcp/jira.connector.js';
+import { oktaConnector } from '../mcp/okta.connector.js';
 import { SlackMCPConnector } from '../mcp/slack.connector.js';
 import { chromaKBClient } from '../chromadb/client.js';
 import { generateDualLLMResponse } from '../llm/router.js';
@@ -308,6 +309,33 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
           if (isPasswordReset) {
             actionType = 'PASSWORD_RESET_REQUESTED';
             targetChannel = '#it-identity';
+
+            // Extract email from ticket description if present
+            const emailMatch = `${ctx.ticketTitle} ${ctx.ticketDescription}`.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+            const userEmail = emailMatch?.[0];
+
+            if (userEmail) {
+              // Real Okta password reset
+              const oktaResult = await oktaConnector.resetPassword(userEmail);
+              const slackResult = await slackConnector.postMessage(
+                targetChannel,
+                `🔑 Password reset ${oktaResult.success ? 'executed' : 'attempted'} for \`${userEmail}\` via Okta (Ticket: ${ctx.externalTicketId}, CCEP: ${ctx.ccepScore.toFixed(3)})\n> ${oktaResult.detail}`
+              );
+              const commentResult = await jiraConnector.createComment(
+                ctx.externalTicketId || 'JIRA-101',
+                `[NexAgent AUTO-RESOLVE]\nAction: Okta password reset\nUser: ${userEmail}\nResult: ${oktaResult.detail}\nCCEP: ${ctx.ccepScore.toFixed(4)}`
+              );
+              ctx.stepResults['execute_or_escalate'] = {
+                action: oktaResult.success ? 'OKTA_PASSWORD_RESET_SENT' : 'OKTA_PASSWORD_RESET_FAILED',
+                actionType: 'PASSWORD_RESET',
+                oktaResult,
+                slackResult,
+                commentResult,
+                log: `${oktaResult.success ? '✅' : '⚠️'} Okta password reset for ${userEmail}: ${oktaResult.detail}`,
+              };
+              await recordDecision(ctx, { logTag: 'TICKET_TRIAGE' });
+              return ctx;
+            }
           } else if (isAccessRequest) {
             actionType = 'ACCESS_GRANT_REQUESTED';
             targetChannel = '#it-access';
