@@ -45,7 +45,6 @@
   * { @apply border-border; }
   html {
     font-family: var(--font-sans), system-ui, sans-serif;
-    scroll-behavior: smooth;
     background-color: #f8fafc;
     color: #0f172a;
     color-scheme: light;
@@ -238,17 +237,8 @@
 }
 
 .stagger-in > * {
-  opacity: 0;
-  transform: translateY(6px);
-  animation: staggerFadeUp 0.25s var(--ease-out-expo) forwards;
+  opacity: 1;
 }
-
-.stagger-in > *:nth-child(1) { animation-delay: 0ms; }
-.stagger-in > *:nth-child(2) { animation-delay: 40ms; }
-.stagger-in > *:nth-child(3) { animation-delay: 80ms; }
-.stagger-in > *:nth-child(4) { animation-delay: 120ms; }
-.stagger-in > *:nth-child(5) { animation-delay: 160ms; }
-.stagger-in > *:nth-child(6) { animation-delay: 200ms; }
 
 @keyframes staggerFadeUp {
   to {

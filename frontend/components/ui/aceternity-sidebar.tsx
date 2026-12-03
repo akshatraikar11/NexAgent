@@ -74,7 +74,7 @@ export function AceternitySidebarBody({
       animate={{
         width: animate ? (isExpanded ? "256px" : "72px") : "256px",
       }}
-      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
       onMouseEnter={() => {
         if (!forceExpanded && !pinned) setOpen(true);
       }}
@@ -111,6 +111,7 @@ export function AceternitySidebarLink({
   return (
     <Link
       href={link.href}
+      prefetch={true}
       scroll={scroll}
       onClick={onClick}
       title={!isExpanded ? link.label : undefined}

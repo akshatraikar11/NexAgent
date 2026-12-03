@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AppShell } from "@/components/AppShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { api, type WeightHistoryEntry, type Settings } from "@/lib/api";
@@ -52,7 +51,6 @@ export default function WeightDriftPage() {
   const current = settings?.weights;
 
   return (
-    <AppShell>
       <div className="space-y-6 w-full">
         {error && <p className="text-destructive text-sm">{error}</p>}
 
@@ -166,6 +164,5 @@ export default function WeightDriftPage() {
           </CardContent>
         </Card>
       </div>
-    </AppShell>
   );
 }

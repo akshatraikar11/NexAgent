@@ -62,18 +62,18 @@ const config: Config = {
         "out-expo": "cubic-bezier(0.16, 1, 0.3, 1)",
       },
       animation: {
-        "fade-in":      "fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1)",
-        "slide-up":     "slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1)",
-        "scale-in":     "scaleIn 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
+        "fade-in":      "fadeIn 0.15s cubic-bezier(0.16, 1, 0.3, 1)",
+        "slide-up":     "slideUp 0.15s cubic-bezier(0.16, 1, 0.3, 1)",
+        "scale-in":     "scaleIn 0.15s cubic-bezier(0.16, 1, 0.3, 1)",
         "shimmer":      "shimmerSlide 1.8s ease-in-out infinite",
       },
       keyframes: {
         fadeIn: {
-          from: { opacity: "0", transform: "translateY(4px)" },
+          from: { opacity: "0", transform: "translateY(2px)" },
           to:   { opacity: "1", transform: "translateY(0)" },
         },
         slideUp: {
-          from: { opacity: "0", transform: "translateY(12px)" },
+          from: { opacity: "0", transform: "translateY(4px)" },
           to:   { opacity: "1", transform: "translateY(0)" },
         },
         scaleIn: {

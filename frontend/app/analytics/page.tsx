@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AppShell } from "@/components/AppShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { api, type AnalyticsSummary, type DecisionTrendPoint, type StepLatencyEntry } from "@/lib/api";
@@ -68,7 +67,6 @@ export default function AnalyticsPage() {
     })) ?? [];
 
   return (
-    <AppShell>
       <div className="space-y-6 w-full">
         {error && (
           <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-600 animate-fade-in">{error}</div>
@@ -237,6 +235,5 @@ export default function AnalyticsPage() {
           </Card>
         </div>
       </div>
-    </AppShell>
   );
 }

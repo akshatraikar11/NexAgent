@@ -8,6 +8,9 @@
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
 
 let inMemoryToken: string | null = null;
+let healthInFlight: Promise<HealthStatus> | null = null;
+let healthCache: { value: HealthStatus; at: number } | null = null;
+const HEALTH_CACHE_TTL_MS = 3_000;
 
 export function getToken(): string | null {
   return inMemoryToken;
@@ -145,8 +148,23 @@ export const api = {
   },
 
   // ── Health ─────────────────────────────────────────────────────────────────
-  health: () =>
-    request<HealthStatus>("/health"),
+  health: () => {
+    const now = Date.now();
+    if (healthCache && now - healthCache.at < HEALTH_CACHE_TTL_MS) {
+      return Promise.resolve(healthCache.value);
+    }
+    if (!healthInFlight) {
+      healthInFlight = request<HealthStatus>("/health")
+        .then((res) => {
+          healthCache = { value: res, at: Date.now() };
+          return res;
+        })
+        .finally(() => {
+          healthInFlight = null;
+        });
+    }
+    return healthInFlight;
+  },
   healthDetail: () =>
     request<HealthStatus>("/health/detail"),
 

@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AppShell } from "@/components/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CardSpotlight } from "@/components/ui/card-spotlight";
@@ -97,7 +96,6 @@ export default function OverviewPage() {
     : "OFFLINE";
 
   return (
-    <AppShell>
       <div className="space-y-6 w-full">
         {error && (
           <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-sm text-rose-700 animate-fade-in flex items-center justify-between">
@@ -548,6 +546,5 @@ export default function OverviewPage() {
           </div>
         </div>
       </div>
-    </AppShell>
   );
 }

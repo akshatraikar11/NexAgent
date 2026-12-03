@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { AppShell } from "@/components/AppShell";
 import { PipelinePageShell } from "@/components/PipelinePageShell";
 import { Input } from "@/components/ui/input";
 import { AlertTriangle, Radio, ShieldAlert } from "lucide-react";
@@ -47,7 +46,6 @@ export default function IncidentsPage() {
   const [description, setDescription] = useState(PRESETS[0].d);
 
   return (
-    <AppShell>
       <PipelinePageShell
         title="Incident Response Pipeline"
         icon={<AlertTriangle size={15} />}
@@ -186,6 +184,5 @@ export default function IncidentsPage() {
           </div>
         )}
       />
-    </AppShell>
   );
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AppShell } from "@/components/AppShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -80,7 +79,6 @@ export default function ApprovalsPage() {
   const breakdown = selected?.signalBreakdown;
 
   return (
-    <AppShell>
       <div className="space-y-6 w-full">
         {error && <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-600">{error}</div>}
 
@@ -217,6 +215,5 @@ export default function ApprovalsPage() {
           </Card>
         </div>
       </div>
-    </AppShell>
   );
 }

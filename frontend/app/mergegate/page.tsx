@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { AppShell } from "@/components/AppShell";
 import { PipelinePageShell } from "@/components/PipelinePageShell";
 import { Input } from "@/components/ui/input";
 import { GitMerge } from "lucide-react";
@@ -22,7 +21,6 @@ export default function MergeGatePage() {
   const activeBranch = pr.b;
 
   return (
-    <AppShell>
       <PipelinePageShell
         title="MergeGate PR Review"
         icon={<GitMerge size={15} />}
@@ -108,6 +106,5 @@ export default function MergeGatePage() {
           </div>
         )}
       />
-    </AppShell>
   );
 }

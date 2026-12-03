@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AppShell } from "@/components/AppShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { api, type Decision, type Settings } from "@/lib/api";
@@ -50,7 +49,6 @@ export default function CCEPPage() {
   ] : [];
 
   return (
-    <AppShell>
       <div className="space-y-6 w-full">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Decision selector */}
@@ -208,6 +206,5 @@ export default function CCEPPage() {
           </div>
         </div>
       </div>
-    </AppShell>
   );
 }

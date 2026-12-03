@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AppShell } from "@/components/AppShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { StatefulButton } from "@/components/ui/stateful-button";
@@ -94,7 +93,6 @@ export default function SettingsPage() {
   const wSumOk = Math.abs(wSum - 1.0) < 0.005;
 
   return (
-    <AppShell>
       <div className="space-y-6 w-full">
         {error && <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-600">{error}</div>}
         {saved && <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-sm text-emerald-700">Settings saved successfully.</div>}
@@ -304,6 +302,5 @@ export default function SettingsPage() {
           </>
         )}
       </div>
-    </AppShell>
   );
 }

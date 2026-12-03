@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AppShell } from "@/components/AppShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -44,7 +43,6 @@ export default function AuditPage() {
   };
 
   return (
-    <AppShell>
       <div className="space-y-6 w-full">
         {error && <p className="text-destructive text-sm">{error}</p>}
 
@@ -142,6 +140,5 @@ export default function AuditPage() {
           </CardContent>
         </Card>
       </div>
-    </AppShell>
   );
 }

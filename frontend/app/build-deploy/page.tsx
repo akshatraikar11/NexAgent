@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { AppShell } from "@/components/AppShell";
 import { PipelinePageShell } from "@/components/PipelinePageShell";
 import { Input } from "@/components/ui/input";
 import { Rocket } from "lucide-react";
@@ -22,7 +21,6 @@ export default function BuildDeployPage() {
   const activeBuildId = isCustom ? (customRunId ? `BUILD-${customRunId}` : "BUILD-1") : buildId;
 
   return (
-    <AppShell>
       <PipelinePageShell
         title="Build / Deploy Triage"
         icon={<Rocket size={15} />}
@@ -109,6 +107,5 @@ export default function BuildDeployPage() {
           </div>
         )}
       />
-    </AppShell>
   );
 }

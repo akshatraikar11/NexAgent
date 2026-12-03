@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useEffect, useState } from "react";
-import { AppShell } from "@/components/AppShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -73,7 +72,6 @@ export default function TriagePage() {
   }, [rawLog]);
 
   return (
-    <AppShell>
       <div className="space-y-6 w-full">
         <Card>
           <CardHeader>
@@ -466,6 +464,5 @@ export default function TriagePage() {
           </CardContent>
         </Card>
       </div>
-    </AppShell>
   );
 }
