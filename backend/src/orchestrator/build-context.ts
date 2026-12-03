@@ -7,6 +7,7 @@ export interface BuildInitialContextInput {
   alertId?: string;
   ticketTitle?: string;
   ticketDescription?: string;
+  llmResponse?: string;
   category?: string;
   categoryId?: string;
   actionType?: string;
@@ -48,7 +49,7 @@ export function buildInitialContext(
     actionType: input.actionType,
     ...(hasExplicitThreshold ? { threshold: input.threshold } : {}),
     kbMatches: [],
-    llmResponse: '',
+    llmResponse: input.llmResponse ?? '',
     geminiConfidence: 0,
     groqConfidence: 0,
     cosineSimilarity: 0,

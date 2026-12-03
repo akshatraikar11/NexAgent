@@ -1,16 +1,15 @@
 "use client";
 
-import { useRef, useLayoutEffect, useEffect, useState } from "react";
+import { useRef, useLayoutEffect } from "react";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Home, Ticket, AlertTriangle, BookOpen,
   ClipboardList, ScrollText, Settings, BarChart3, Sliders, LogOut,
   GitBranch, GitMerge, Rocket, Clock, Link2, LineChart, X,
-  Brain
+  Brain, Network, Store
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
-import { api, type HealthStatus } from "@/lib/api";
 import { BrandLogo } from "@/components/BrandLogo";
 import {
   AceternitySidebarProvider,
@@ -25,6 +24,8 @@ type NavEntry =
 const navEntries: NavEntry[] = [
   { href: "/",                    label: "Overview",          icon: Home },
   { href: "/dashboard",           label: "Dashboard",         icon: LayoutDashboard },
+  { href: "/workflows",           label: "Value Stream Map",  icon: Network },
+  { href: "/customer-site",       label: "Live Customer App", icon: Store },
   { separator: "Incident Triage" },
   { href: "/triage",              label: "Ticket Triage",     icon: Ticket },
   { href: "/incidents",           label: "Live Incidents",    icon: AlertTriangle },
@@ -55,30 +56,6 @@ function SidebarInner({ onClose }: { onClose?: () => void }) {
   const isExpanded = true;
 
   const navRef = useRef<HTMLElement>(null);
-  const [health, setHealth] = useState<HealthStatus | null>(null);
-  const [reachable, setReachable] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    const check = () => {
-      api.health()
-        .then((h) => {
-          if (active) {
-            setHealth(h);
-            setReachable(true);
-          }
-        })
-        .catch(() => {
-          if (active) setReachable(false);
-        });
-    };
-    check();
-    const id = setInterval(check, 30_000);
-    return () => {
-      active = false;
-      clearInterval(id);
-    };
-  }, []);
 
   // Restore scroll position after client route change
   useLayoutEffect(() => {
@@ -90,18 +67,6 @@ function SidebarInner({ onClose }: { onClose?: () => void }) {
   const handleNavScroll = (e: React.UIEvent<HTMLElement>) => {
     savedSidebarScrollTop = e.currentTarget.scrollTop;
   };
-
-  const isUp = reachable && health?.db !== false;
-  const isDegraded = reachable && health?.db === false;
-  const bgClass = isUp
-    ? "bg-emerald-50/80 border-emerald-200/60"
-    : isDegraded
-      ? "bg-amber-50/80 border-amber-200/60"
-      : "bg-slate-100/80 border-slate-200";
-  const dotClass = isUp ? "bg-emerald-500" : isDegraded ? "bg-amber-500" : "bg-rose-500";
-  const textClass = isUp ? "text-emerald-800" : isDegraded ? "text-amber-800" : "text-slate-600";
-  const statusLabel = reachable === null ? "CHECKING..." : isUp ? "ENGINE ONLINE" : isDegraded ? "DB DEGRADED" : "OFFLINE";
-  const rightLabel = health ? `v${health.version}` : "—";
 
   return (
     <AceternitySidebarBody
@@ -135,30 +100,6 @@ function SidebarInner({ onClose }: { onClose?: () => void }) {
             >
               <X size={16} />
             </button>
-          )}
-        </div>
-
-        {/* Live status pill from GET /health */}
-        <div
-          className={cn(
-            "mt-3.5 py-1.5 rounded-lg border flex items-center transition-all",
-            isExpanded ? "px-2.5 justify-between" : "px-0 justify-center",
-            bgClass
-          )}
-          title={!isExpanded ? `${statusLabel} (${rightLabel})` : undefined}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
-            {isExpanded && (
-              <span className={`text-[10px] font-mono font-medium truncate ${textClass}`}>
-                {statusLabel}
-              </span>
-            )}
-          </div>
-          {isExpanded && (
-            <span className={`text-[10px] font-mono font-semibold shrink-0 ${textClass}`}>
-              {rightLabel}
-            </span>
           )}
         </div>
       </div>

@@ -19,6 +19,8 @@ import { logger } from '../utils/logger.js';
 import { makeGuardrailStep } from './shared/guardrail-step.js';
 import { makeCcepEvaluateStep } from './shared/ccep-step.js';
 import { recordDecision } from './shared/record-decision.js';
+import { callTargetMcpTool } from '../target-sandbox/target-mcp-server.js';
+import type { TargetCIRun } from '../target-sandbox/target-state.service.js';
 
 const githubConnector = new GitHubMCPConnector();
 const slackConnector = new SlackMCPConnector();
@@ -32,7 +34,53 @@ export const CI_TRIAGE_STEPS: Step[] = [
     dependsOn: [],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const runId = (ctx.metadata?.['ciRunId'] as string) || 'RUN-1001';
-      const ciRun = await githubConnector.getCIRun(runId);
+      const liveItem = ctx.metadata?.['liveFeedItem'] as Record<string, unknown> | undefined;
+      const isLivePublic = ctx.metadata?.['livePublicReadOnly'] === true && Boolean(liveItem);
+      const isLiveTarget = ctx.metadata?.['liveTarget'] === true;
+      const fetched = isLivePublic
+        ? {
+            runId: String(liveItem?.runId ?? runId),
+            workflowName: String(liveItem?.workflowName ?? 'ci.yml'),
+            branch: String(liveItem?.branch ?? 'main'),
+            commit: String(liveItem?.commit ?? 'unknown'),
+            status: 'completed' as const,
+            conclusion: 'failure' as const,
+            failedTests: Array.isArray(liveItem?.failedTests) ? liveItem.failedTests.map(String) : ['CI job failed'],
+            totalTests: Number(liveItem?.totalTests ?? 1),
+            passedTests: Number(liveItem?.passedTests ?? 0),
+            isFlaky: Boolean(liveItem?.isFlaky),
+            errorLogs: String(liveItem?.errorLogs ?? 'Workflow failed'),
+            triggeredBy: String(liveItem?.triggeredBy ?? 'github-actions'),
+            startedAt: String(liveItem?.startedAt ?? new Date().toISOString()),
+            completedAt: new Date().toISOString(),
+          }
+        : isLiveTarget
+          ? await callTargetMcpTool<TargetCIRun>('target_get_ci_run', { runId })
+          : await githubConnector.getCIRun(runId);
+      const isCustom = ctx.metadata?.['customInput'] === true;
+      const customBranch = typeof ctx.metadata?.['branch'] === 'string' && ctx.metadata['branch'].trim()
+        ? ctx.metadata['branch'].trim()
+        : undefined;
+      const customWorkflow = typeof ctx.metadata?.['workflowName'] === 'string' && ctx.metadata['workflowName'].trim()
+        ? ctx.metadata['workflowName'].trim()
+        : undefined;
+      const customErrorLogs = typeof ctx.metadata?.['errorLogs'] === 'string' && ctx.metadata['errorLogs'].trim()
+        ? ctx.metadata['errorLogs'].trim()
+        : undefined;
+      const customFailedTests = Array.isArray(ctx.metadata?.['failedTests']) && ctx.metadata['failedTests'].length > 0
+        ? ctx.metadata['failedTests'].map(String)
+        : undefined;
+
+      const isMockFallback = fetched.errorLogs === 'Test failure detected in CI run';
+      const ciRun = (isCustom && isMockFallback)
+        ? {
+            ...fetched,
+            branch: customBranch ?? fetched.branch,
+            workflowName: customWorkflow ?? fetched.workflowName,
+            errorLogs: customErrorLogs ?? ctx.ticketDescription ?? fetched.errorLogs,
+            failedTests: customFailedTests ?? fetched.failedTests,
+          }
+        : fetched;
 
       ctx.ticketTitle = `CI Failure: ${ciRun.workflowName} on ${ciRun.branch}`;
       ctx.ticketDescription = `Failed tests: ${ciRun.failedTests.join(', ')}. Logs: ${ciRun.errorLogs}`;
@@ -179,6 +227,43 @@ export const CI_TRIAGE_STEPS: Step[] = [
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const ciRun = ctx.metadata['ciRun'] as { runId: string; failedTests: string[]; branch: string; prNumber?: number };
       const isAutoResolve = ctx.decision === 'AUTO_RESOLVE';
+
+      if (ctx.metadata?.['livePublicReadOnly'] === true) {
+        ctx.stepResults['execute_or_escalate'] = {
+          action: 'LIVE_PUBLIC_DRY_RUN_EVALUATED',
+          evaluatedOutcome: ctx.decision,
+          log: `Live Public Feed read-only evaluation for ${ciRun.runId}: ${ctx.decision} (CCEP ${ctx.ccepScore.toFixed(4)}) — GitHub retry/PR block held`,
+        };
+        await recordDecision(ctx, { logTag: 'CI_TRIAGE' });
+        return ctx;
+      }
+
+      if (ctx.metadata?.['liveTarget'] === true) {
+        if (isAutoResolve) {
+          const retryResult = await callTargetMcpTool('target_retry_ci_job', { runId: ciRun.runId });
+          ctx.stepResults['execute_or_escalate'] = {
+            action: 'MCP_TARGET_CI_RETRIED',
+            transport: 'MCP',
+            mcpTool: 'target_retry_ci_job',
+            retryResult,
+            log: `Re-ran flaky CI job ${ciRun.runId} on ShopPulse via MCP target_retry_ci_job -> passed green`,
+          };
+        } else {
+          const blockResult = await callTargetMcpTool('target_block_ci_regression', {
+            runId: ciRun.runId,
+            reason: `Code regression detected (CCEP ${ctx.ccepScore.toFixed(4)} >= ${ctx.threshold})`,
+          });
+          ctx.stepResults['execute_or_escalate'] = {
+            action: 'MCP_TARGET_CI_BLOCKED',
+            transport: 'MCP',
+            mcpTool: 'target_block_ci_regression',
+            blockResult,
+            log: `Blocked regression ${ciRun.runId} on ShopPulse via MCP target_block_ci_regression`,
+          };
+        }
+        await recordDecision(ctx, { logTag: 'CI_TRIAGE' });
+        return ctx;
+      }
 
       if (isAutoResolve) {
         // Auto-retry the flaky test

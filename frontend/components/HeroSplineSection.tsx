@@ -29,7 +29,6 @@ interface HeroSplineSectionProps {
   escalatedCount?: number;
   threshold?: number;
   modeLabel?: string;
-  healthLatency?: string;
   isLive?: boolean;
   decisions?: Decision[];
   onRefresh?: () => void;
@@ -54,7 +53,6 @@ export function HeroSplineSection({
   escalatedCount = 0,
   threshold = 0.32,
   modeLabel = "CHECKING",
-  healthLatency = "—",
   isLive = false,
   decisions = [],
   onRefresh,
@@ -150,7 +148,7 @@ export function HeroSplineSection({
             </span>
             <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 text-xs font-mono tabular-nums">
               <ShieldCheck className="size-3.5 text-blue-600" />
-              {activeDecisionsCount} audited · {apiLabelSafe(healthLatency)}
+              {activeDecisionsCount} audited · {escalatedCount} escalated
             </span>
           </div>
 
@@ -361,8 +359,4 @@ export function HeroSplineSection({
       </div>
     </section>
   );
-}
-
-function apiLabelSafe(latency: string) {
-  return latency === "offline" ? "API offline" : `${latency} latency`;
 }

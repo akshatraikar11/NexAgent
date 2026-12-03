@@ -490,6 +490,45 @@ index h8i9j0k..i9j0k1l 100644
    return profileSchema.parse(data);
  }
 `,
+
+  'PR-301': `diff --git a/payments/stripe-client.ts b/payments/stripe-client.ts
+index a11b22c..d44e55f 100644
+--- a/payments/stripe-client.ts
++++ b/payments/stripe-client.ts
+@@ -1,8 +1,12 @@
+-import Stripe from 'stripe';
+-export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, { apiVersion: '2023-10-16' });
++import Stripe from 'stripe'; // v5 upgrade
++export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, { apiVersion: '2025-02-24.acacia' });
+diff --git a/api/checkout/intent.ts b/api/checkout/intent.ts
+index 331c44d..778f99a 100644
+--- a/api/checkout/intent.ts
++++ b/api/checkout/intent.ts
+@@ -14,3 +14,5 @@ export async function createIntent(amount: number) {
+-  return stripe.paymentIntents.create({ amount, currency: 'usd' });
++  return stripe.paymentIntents.create({ amount, currency: 'usd', automatic_payment_methods: { enabled: true } });
++}
+`,
+
+  'PR-302': `diff --git a/frontend/components/Spinner.css b/frontend/components/Spinner.css
+index 1234abc..5678def 100644
+--- a/frontend/components/Spinner.css
++++ b/frontend/components/Spinner.css
+@@ -1,4 +1,4 @@
+ .merchant-spinner-overlay {
+-  z-index: 9999;
++  z-index: 20;
+ }
+`,
+
+  'PR-777': `diff --git a/README.md b/README.md
+index 1111aaa..2222bbb 100644
+--- a/README.md
++++ b/README.md
+@@ -1,2 +1,2 @@
+-# NexAgent Platfrom
++# NexAgent Platform
+`,
 };
 
 export const MOCK_DIFF_DEFAULT =

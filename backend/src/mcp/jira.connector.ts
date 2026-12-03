@@ -159,4 +159,111 @@ export class JiraMCPConnector {
 
     return { success: true, commentId: `comment-mock-${Date.now()}` };
   }
+
+  /**
+   * Transitions a Jira issue to targetStatusName (e.g. "Done", "Resolved", "In Review")
+   * via Jira REST API v3 transitions endpoint.
+   */
+  public async transitionIssue(
+    issueKey: string,
+    targetStatusName = 'Done'
+  ): Promise<{
+    success: boolean;
+    issueKey: string;
+    transitionedTo: string;
+    transitionId?: string;
+    mode: 'real' | 'mock';
+    error?: string;
+  }> {
+    const cleanKey = issueKey.trim();
+    if (this.useRealHttp) {
+      const safeBase = this.safeBaseUrl;
+      const encodedKey = encodeURIComponent(cleanKey);
+      try {
+        const listRes = await fetch(`${safeBase}/rest/api/3/issue/${encodedKey}/transitions`, {
+          method: 'GET',
+          headers: { Authorization: this.authHeader!, Accept: 'application/json' },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!listRes.ok) {
+          const text = await listRes.text().catch(() => '');
+          return {
+            success: false,
+            issueKey: cleanKey,
+            transitionedTo: targetStatusName,
+            mode: 'real',
+            error: `Jira transitions fetch HTTP ${listRes.status}: ${text.slice(0, 120)}`,
+          };
+        }
+
+        const listData = (await listRes.json()) as {
+          transitions?: Array<{ id: string; name?: string; to?: { name?: string } }>;
+        };
+        const transitions = listData.transitions || [];
+        const needle = targetStatusName.toLowerCase();
+        const match =
+          transitions.find((t) => (t.to?.name || '').toLowerCase() === needle) ||
+          transitions.find((t) => (t.name || '').toLowerCase() === needle) ||
+          transitions.find((t) => (t.to?.name || t.name || '').toLowerCase().includes(needle)) ||
+          transitions.find((t) => /done|resolv|clos|complete/i.test(t.to?.name || t.name || ''));
+
+        if (!match) {
+          return {
+            success: false,
+            issueKey: cleanKey,
+            transitionedTo: targetStatusName,
+            mode: 'real',
+            error: `No matching Jira transition found for "${targetStatusName}"`,
+          };
+        }
+
+        const applyRes = await fetch(`${safeBase}/rest/api/3/issue/${encodedKey}/transitions`, {
+          method: 'POST',
+          headers: {
+            Authorization: this.authHeader!,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ transition: { id: match.id } }),
+          signal: AbortSignal.timeout(8000),
+        });
+
+        if (!applyRes.ok) {
+          const text = await applyRes.text().catch(() => '');
+          return {
+            success: false,
+            issueKey: cleanKey,
+            transitionedTo: match.to?.name || match.name || targetStatusName,
+            transitionId: match.id,
+            mode: 'real',
+            error: `Jira transition POST HTTP ${applyRes.status}: ${text.slice(0, 120)}`,
+          };
+        }
+
+        return {
+          success: true,
+          issueKey: cleanKey,
+          transitionedTo: match.to?.name || match.name || targetStatusName,
+          transitionId: match.id,
+          mode: 'real',
+        };
+      } catch (err) {
+        return {
+          success: false,
+          issueKey: cleanKey,
+          transitionedTo: targetStatusName,
+          mode: 'real',
+          error: (err as Error).message,
+        };
+      }
+    }
+
+    return {
+      success: true,
+      issueKey: cleanKey,
+      transitionedTo: targetStatusName,
+      transitionId: 'mock-transition-done',
+      mode: 'mock',
+    };
+  }
 }

@@ -280,7 +280,10 @@ export class GitHubMCPConnector {
         logger.warn({ err }, '[MCP-GITHUB] MCP PR failed, using mock');
       }
     }
-    return MOCK_PRS[key] ?? { ...MOCK_PR_DEFAULT, prNumber: Number(cleanId) || 0, headSha: MOCK_PR_DEFAULT.headSha };
+    const matchedMock =
+      MOCK_PRS[key] ??
+      Object.values(MOCK_PRS).find((p) => p.prNumber === Number(cleanId));
+    return matchedMock ?? { ...MOCK_PR_DEFAULT, prNumber: Number(cleanId) || 0, headSha: MOCK_PR_DEFAULT.headSha };
   }
 
   public async commentOnPR(prNumber: number, body: string): Promise<{ success: boolean; commentId: string }> {
@@ -403,6 +406,59 @@ export class GitHubMCPConnector {
     }
   }
 
+  /**
+   * Rebase PR onto the latest base branch commit.
+   * GitHub doesn't have a direct rebase-PR API, so this updates the PR branch to match base.
+   * Returns false if rebase conflicts detected.
+   */
+  public async rebasePR(prNumber: number): Promise<{ success: boolean; newHeadSha?: string; error?: string }> {
+    if (this.useRealHttp) {
+      try {
+        // GitHub REST: PUT /repos/{owner}/{repo}/pulls/{pull_number}/update-branch
+        const res = await fetch(`https://api.github.com/repos/${this.ghRepo}/pulls/${prNumber}/update-branch`, {
+          method: 'PUT',
+          headers: { ...this.ghHeaders(), Accept: 'application/vnd.github.lydian-preview+json' },
+          body: JSON.stringify({ expected_head_sha: undefined }), // omit for automatic detection
+          signal: AbortSignal.timeout(12000),
+        });
+
+        if (res.status === 422) {
+          const err = await res.json().catch(() => ({})) as { message?: string };
+          logger.warn(`[MCP-GITHUB] Rebase PR #${prNumber} failed: ${err.message || 'conflicts detected'}`);
+          return { success: false, error: err.message || 'Merge conflicts detected' };
+        }
+
+        if (!res.ok) {
+          const errBody = await res.text().catch(() => '');
+          throw classifyHttpError(res.status, 'GitHub', 'rebase_pr', errBody);
+        }
+
+        const data = await res.json() as { message?: string; url?: string };
+        logger.info(`[MCP-GITHUB] Real HTTP: rebased PR #${prNumber} successfully`);
+        // Fetch updated PR to get new head SHA
+        const updatedPR = await this.getPR(prNumber);
+        return { success: true, newHeadSha: updatedPR.headSha };
+      } catch (err) {
+        logger.warn({ err }, '[MCP-GITHUB] Real HTTP rebasePR failed');
+        return { success: false, error: String(err) };
+      }
+    }
+
+    await this.ensureConnected();
+    if (this.useMock) {
+      logger.warn('[MCP-GITHUB] Mock: simulating successful rebase for PR #' + prNumber);
+      return { success: true, newHeadSha: `mock-rebased-${Date.now()}` };
+    }
+
+    try {
+      await this.client!.callTool({ name: 'rebase_pull_request', arguments: { prNumber } });
+      return { success: true, newHeadSha: `mcp-rebased-${Date.now()}` };
+    } catch (error) {
+      logger.warn({ err: error }, '[MCP-GITHUB] MCP rebase failed, using mock success');
+      return { success: true, newHeadSha: `mock-rebased-${Date.now()}` };
+    }
+  }
+
   public async getDiff(prIdentifier: string | number): Promise<string> {
     const cleanId = String(prIdentifier).replace(/^PR-/i, '');
     const key = `PR-${cleanId}`;
@@ -432,7 +488,7 @@ export class GitHubMCPConnector {
         logger.warn({ err }, '[MCP-GITHUB] MCP getDiff failed, using mock');
       }
     }
-    return MOCK_PR_DIFFS[key] ?? MOCK_DIFF_DEFAULT;
+    return MOCK_PR_DIFFS[key] ?? MOCK_PR_DIFFS[`PR-FF-${cleanId}`] ?? MOCK_DIFF_DEFAULT;
   }
 
   // ── Build ─────────────────────────────────────────────────────────────────

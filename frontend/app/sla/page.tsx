@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { api, type TicketSLAEntry, type SLASummary } from "@/lib/api";
-import { Clock, AlertTriangle, CheckCircle, XCircle, RefreshCw } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { api, type TicketSLAEntry, type SLASummary, type SLAPolicy } from "@/lib/api";
+import { Clock, AlertTriangle, CheckCircle, XCircle, RefreshCw, Search, ArrowRight } from "lucide-react";
 
 function formatCountdown(ms: number): string {
   if (ms <= 0) return "Overdue";
@@ -23,7 +25,8 @@ function formatOverdue(ms: number): string {
   return `${m}m overdue`;
 }
 
-function StatusBadge({ status }: { status: string }) {
+function StatusBadge({ status, resolvedAt }: { status: string; resolvedAt: string | null }) {
+  if (resolvedAt) return <Badge variant="success" className="gap-1"><CheckCircle size={10} />RESOLVED</Badge>;
   if (status === "BREACHED") return <Badge variant="destructive" className="gap-1"><XCircle size={10} />BREACHED</Badge>;
   if (status === "AT_RISK")  return <Badge variant="warning" className="gap-1"><AlertTriangle size={10} />AT RISK</Badge>;
   return <Badge variant="success" className="gap-1"><CheckCircle size={10} />ON TRACK</Badge>;
@@ -31,10 +34,20 @@ function StatusBadge({ status }: { status: string }) {
 
 type SLAFilter = "ALL" | "BREACHED" | "AT_RISK" | "ON_TRACK";
 
+const DEFAULT_POLICY_CARDS = [
+  { p: "P1 / Critical", key: "P1", h: 1, color: "border-red-200 bg-red-50 text-red-700" },
+  { p: "P2 / High",     key: "P2", h: 4, color: "border-amber-200 bg-amber-50 text-amber-700" },
+  { p: "P3 / Medium",   key: "P3", h: 8, color: "border-blue-200 bg-blue-50 text-blue-700" },
+  { p: "P4 / Low",      key: "P4", h: 24, color: "border-border bg-secondary text-muted-foreground" },
+];
+
 export default function SLAPage() {
   const [entries, setEntries] = useState<TicketSLAEntry[]>([]);
   const [summary, setSummary] = useState<SLASummary | null>(null);
+  const [policies, setPolicies] = useState<SLAPolicy[]>([]);
   const [filter, setFilter] = useState<SLAFilter>("ALL");
+  const [search, setSearch] = useState("");
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
@@ -44,9 +57,11 @@ export default function SLAPage() {
     Promise.all([
       api.sla.all().catch(() => []),
       api.sla.summary().catch(() => null),
-    ]).then(([e, s]) => {
+      api.sla.policy().catch(() => []),
+    ]).then(([e, s, p]) => {
       setEntries(e as TicketSLAEntry[]);
       setSummary(s as SLASummary | null);
+      setPolicies(Array.isArray(p) ? p : []);
     }).catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
   }, []);
@@ -59,9 +74,28 @@ export default function SLAPage() {
     return () => clearInterval(id);
   }, []);
 
-  const filtered = entries.filter((e) =>
-    filter === "ALL" ? true : e.status === filter
-  );
+  async function resolveSla(ticketId: string) {
+    setResolvingId(ticketId);
+    setError("");
+    try {
+      await api.sla.resolve(ticketId);
+      load();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setResolvingId(null);
+    }
+  }
+
+  const filtered = entries.filter((e) => {
+    const matchesStatus = filter === "ALL" ? true : e.status === filter;
+    const q = search.trim().toLowerCase();
+    const matchesQuery =
+      !q ||
+      (e.ticket?.title ?? "").toLowerCase().includes(q) ||
+      (e.ticket?.externalId ?? e.ticketId).toLowerCase().includes(q);
+    return matchesStatus && matchesQuery;
+  });
 
   const summaryCards = [
     { label: "Total Tracked", value: summary?.total ?? 0, color: "text-foreground bg-secondary", icon: <Clock size={16} /> },
@@ -91,12 +125,12 @@ export default function SLAPage() {
           ))}
         </div>
 
-        {/* Filters + refresh */}
+        {/* Filters + search + refresh */}
         <div className="flex items-center justify-between flex-wrap gap-3">
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
             {(["ALL","BREACHED","AT_RISK","ON_TRACK"] as SLAFilter[]).map((f) => (
               <button key={f} onClick={() => setFilter(f)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
+                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
                   filter === f
                     ? "bg-primary text-white border-primary shadow-[0_2px_8px_rgba(91,78,250,0.3)]"
                     : "border-border text-muted-foreground hover:border-primary/30 hover:text-foreground"
@@ -110,9 +144,20 @@ export default function SLAPage() {
               </button>
             ))}
           </div>
-          <Button variant="outline" size="sm" onClick={load}>
-            <RefreshCw size={13} className="mr-1.5" />Refresh
-          </Button>
+          <div className="flex items-center gap-2">
+            <div className="relative w-56">
+              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Input
+                className="pl-8 h-8 text-xs"
+                placeholder="Filter tickets..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <Button variant="outline" size="sm" onClick={load}>
+              <RefreshCw size={13} className="mr-1.5" />Refresh
+            </Button>
+          </div>
         </div>
 
         {/* SLA table */}
@@ -137,7 +182,7 @@ export default function SLAPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border/40">
-                      {["Ticket", "Priority", "SLA", "Deadline", "Time Left", "Status"].map((h) => (
+                      {["Ticket", "Priority", "SLA", "Deadline", "Time Left", "Status", "Action"].map((h) => (
                         <th key={h} className="text-left px-4 py-3 text-xs text-muted-foreground font-medium">{h}</th>
                       ))}
                     </tr>
@@ -163,15 +208,33 @@ export default function SLAPage() {
                           </td>
                           <td className="px-4 py-3">
                             <span className={`text-xs font-mono font-semibold ${
+                              e.resolvedAt ? "text-emerald-600" :
                               e.status === "BREACHED" ? "text-red-600" :
                               e.status === "AT_RISK" ? "text-amber-600" : "text-emerald-600"
                             }`}>
-                              {e.status === "BREACHED"
-                                ? formatOverdue(e.overdueMs ?? Math.abs(msLeft))
-                                : formatCountdown(msLeft)}
+                              {e.resolvedAt
+                                ? `Resolved ${new Date(e.resolvedAt).toLocaleTimeString()}`
+                                : e.status === "BREACHED"
+                                  ? formatOverdue(e.overdueMs ?? Math.abs(msLeft))
+                                  : formatCountdown(msLeft)}
                             </span>
                           </td>
-                          <td className="px-4 py-3"><StatusBadge status={e.status} /></td>
+                          <td className="px-4 py-3"><StatusBadge status={e.status} resolvedAt={e.resolvedAt} /></td>
+                          <td className="px-4 py-3">
+                            {!e.resolvedAt ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-xs text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                                disabled={resolvingId === e.ticketId}
+                                onClick={() => resolveSla(e.ticketId)}
+                              >
+                                {resolvingId === e.ticketId ? "Saving…" : "Mark Resolved"}
+                              </Button>
+                            ) : (
+                              <span className="text-[11px] text-slate-400 font-mono">Closed</span>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}
@@ -182,22 +245,28 @@ export default function SLAPage() {
           </CardContent>
         </Card>
 
-        {/* SLA Policy reference */}
+        {/* Live SLA Policy reference */}
         <Card>
-          <CardHeader><CardTitle>SLA Policy Reference</CardTitle></CardHeader>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle>Active SLA Policy Targets</CardTitle>
+              <Link href="/settings#sla-policy" className="text-xs font-medium text-blue-600 hover:underline inline-flex items-center gap-1">
+                Edit in Settings <ArrowRight size={12} />
+              </Link>
+            </div>
+          </CardHeader>
           <CardContent>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {[
-                { p: "P1 / Critical", h: "1 hour",  color: "border-red-200 bg-red-50 text-red-700" },
-                { p: "P2 / High",     h: "4 hours", color: "border-amber-200 bg-amber-50 text-amber-700" },
-                { p: "P3 / Medium",   h: "8 hours", color: "border-blue-200 bg-blue-50 text-blue-700" },
-                { p: "P4 / Low",      h: "24 hours",color: "border-border bg-secondary text-muted-foreground" },
-              ].map((row) => (
-                <div key={row.p} className={`rounded-xl border p-3 ${row.color}`}>
-                  <p className="text-xs font-semibold">{row.p}</p>
-                  <p className="text-lg font-bold mt-0.5">{row.h}</p>
-                </div>
-              ))}
+              {DEFAULT_POLICY_CARDS.map((row) => {
+                const live = policies.find((p) => p.priority === row.key);
+                const hours = live?.slaHours ?? row.h;
+                return (
+                  <div key={row.p} className={`rounded-xl border p-3 ${row.color}`}>
+                    <p className="text-xs font-semibold">{row.p}</p>
+                    <p className="text-lg font-bold mt-0.5">{hours} {hours === 1 ? "hour" : "hours"}</p>
+                  </div>
+                );
+              })}
             </div>
           </CardContent>
         </Card>

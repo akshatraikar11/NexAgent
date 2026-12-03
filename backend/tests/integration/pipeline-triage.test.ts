@@ -10,10 +10,8 @@ describe('Mandatory Pipeline 1: Ticket Triage End-to-End Test', () => {
     if (originalMock !== undefined) process.env.MOCK_MODE = originalMock;
     else delete process.env.MOCK_MODE;
   });
-  // Uses JIRA-104 (Password Reset — no VPN/DNS keywords) to avoid triggering
-  // real host remediation (PowerShell commands). Host remediation paths are
-  // covered separately in tests/unit/host-remediation-failures.test.ts and
-  // tests/integration/verification-failure-outcome.test.ts.
+  // JIRA-104 (Password Reset — no VPN/DNS keywords) has no mutating runbook.
+  // CCEP may score AUTO_RESOLVE, but execute_or_escalate must not claim a fix.
   it('Executes Ticket Triage pipeline and logs state transitions across all 7 steps', async () => {
     const initialContext = makeTestCtx({
       runId: 'triage-run-104',
@@ -35,8 +33,29 @@ describe('Mandatory Pipeline 1: Ticket Triage End-to-End Test', () => {
     expect(finalCtx.stepResults['ccep_evaluate']).toBeDefined();
     expect(finalCtx.stepResults['execute_or_escalate']).toBeDefined();
 
-    // Password reset is low-risk: AUTO_RESOLVE expected
-    expect(finalCtx.decision).toBe('AUTO_RESOLVE');
     expect(finalCtx.ccepScore).toBeLessThan(0.33);
+    expect(finalCtx.metadata['ccepWantedAutoResolve']).toBe(true);
+    expect(finalCtx.decision).toBe('ESCALATE');
+    expect((finalCtx.stepResults['execute_or_escalate'] as { action?: string }).action).toBe('KB_SUGGESTION_ONLY');
+  });
+
+  it('VPN/DNS tickets AUTO_RESOLVE only after verified host remediator mutation', async () => {
+    const initialContext = makeTestCtx({
+      runId: 'triage-run-vpn-101',
+      ticketId: 'JIRA-101',
+      externalTicketId: 'JIRA-101',
+      ticketTitle: 'VPN Connection & DNS Cache Failure',
+      ticketDescription: 'RasMan and DNS cache degraded on local laptop.',
+      category: 'IT_SUPPORT',
+      historicalErrorRate: 0.10,
+      actionReversibilityWeight: 0.30,
+      threshold: 0.33,
+    });
+
+    const finalCtx = await runPipeline(TICKET_TRIAGE_STEPS, initialContext, { backoffBaseMs: 1 });
+    expect(finalCtx.decision).toBe('AUTO_RESOLVE');
+    const exec = finalCtx.stepResults['execute_or_escalate'] as { action?: string; verifiedMutation?: boolean };
+    expect(exec.action).toBe('AUTO_RESOLVE_EXECUTED');
+    expect(exec.verifiedMutation).toBe(true);
   });
 });

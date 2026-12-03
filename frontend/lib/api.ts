@@ -61,6 +61,147 @@ async function request<T>(
 }
 
 // ── Auth ─────────────────────────────────────────────────────────────────────
+export interface LiveFeedResponse<T = Record<string, unknown>> {
+  pipelineType: string;
+  source: "live_api" | "cached_dataset";
+  provider: string;
+  fetchedAt: string;
+  repo?: string;
+  items: T[];
+}
+
+export type TargetFaultKey =
+  | "OUTAGE_DB_POOL"
+  | "CI_FLAKY_TIMEOUT"
+  | "CI_REGRESSION"
+  | "DEPLOY_TRANSIENT"
+  | "DEPLOY_PROD_CONFIG"
+  | "PR_CLEAN_DOCS"
+  | "PR_MERGE_CONFLICT"
+  | "TICKET_DNS_AUTH"
+  | "TICKET_BILLING_DISPUTE";
+
+export interface TargetSiteSnapshot {
+  appName: string;
+  repo: string;
+  siteUrl: string;
+  siteHealth: "HEALTHY" | "DEGRADED" | "OUTAGE_503";
+  deployedRelease: {
+    version: string;
+    commit: string;
+    environment: "production" | "staging";
+    deployStatus: "healthy" | "failed";
+    lastError?: string;
+    releaseNotes: string;
+    updatedAt: string;
+  };
+  services: {
+    checkoutApi: {
+      status: "UP" | "DOWN_503" | "HIGH_LATENCY";
+      errorRatePct: number;
+      latencyMs: number;
+      dbPoolActive: number;
+      dbPoolMax: number;
+      lastError?: string;
+    };
+    authSso: {
+      status: "UP" | "DEGRADED";
+      cacheStale: boolean;
+      dnsHealthy: boolean;
+      lastError?: string;
+    };
+    searchWorker: {
+      status: "UP" | "OOM_RISK";
+      memoryMb: number;
+      maxMemoryMb: number;
+    };
+  };
+  incidents: Array<{
+    alertId: string;
+    title: string;
+    description: string;
+    severity: "P0" | "P1" | "P2" | "P3";
+    service: string;
+    environment: string;
+    errorCount: number;
+    status: "FIRING" | "RESOLVED" | "ESCALATED";
+    resolutionSummary?: string;
+    firstSeen: string;
+  }>;
+  ciRuns: Array<{
+    runId: string;
+    workflowName: string;
+    branch: string;
+    commit: string;
+    conclusion: "success" | "failure";
+    failedTests: string[];
+    totalTests: number;
+    passedTests: number;
+    isFlaky: boolean;
+    errorLogs: string;
+  }>;
+  builds: Array<{
+    buildId: string;
+    workflow: string;
+    branch: string;
+    status: "success" | "failure";
+    errorType: string;
+    errorMessage: string;
+    environment: "staging" | "production";
+  }>;
+  pullRequests: Array<{
+    prNumber: number;
+    title: string;
+    author: string;
+    branch: string;
+    baseBranch: string;
+    filesChanged: number;
+    additions: number;
+    deletions: number;
+    ciStatus: "success" | "failure" | "pending";
+    riskLevel: "low" | "medium" | "high";
+    touchedModules: string[];
+    description: string;
+    diffPreview: string;
+    hasMergeConflict: boolean;
+    status: "OPEN" | "MERGED" | "BLOCKED";
+    reviewersRequested: string[];
+    comments: string[];
+  }>;
+  tickets: Array<{
+    id: string;
+    key: string;
+    title: string;
+    description: string;
+    status: "OPEN" | "RESOLVED" | "ESCALATED";
+    priority: string;
+    category: string;
+    reporter: string;
+    resolutionNotes: string[];
+    created: string;
+  }>;
+  mcpActionLog: Array<{
+    id: string;
+    timestamp: string;
+    transport: "MCP";
+    protocol: string;
+    toolName: string;
+    args: Record<string, unknown>;
+    outcome: string;
+    siteHealthBefore: string;
+    siteHealthAfter: string;
+    durationMs: number;
+  }>;
+  checkoutLog: Array<{
+    id: string;
+    timestamp: string;
+    httpStatus: number;
+    latencyMs: number;
+    message: string;
+    orderId?: string;
+  }>;
+}
+
 export const api = {
   auth: {
     devSession: () =>
@@ -103,10 +244,28 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ overriddenDecision, reason }),
       }),
+    confirm: (id: string, resolved: boolean, note?: string) =>
+      request<{
+        decisionId: string;
+        ticketId: string | null;
+        confirmed: boolean;
+        resolved: boolean;
+        overrideCreated: boolean;
+        ticketStatus: string;
+        note: string;
+      }>(`/decisions/${id}/confirm`, {
+        method: "POST",
+        body: JSON.stringify({ resolved, note }),
+      }),
   },
 
   // ── Pipelines ──────────────────────────────────────────────────────────────
   pipelines: {
+    list: (type?: RunPipelinePayload["pipelineType"], limit = 12) => {
+      const params = new URLSearchParams({ limit: String(limit) });
+      if (type) params.set("type", type);
+      return request<PipelineRunSummary[]>(`/pipelines?${params.toString()}`);
+    },
     run: (payload: RunPipelinePayload) =>
       request<PipelineRunResult>("/pipelines/run", {
         method: "POST",
@@ -115,6 +274,13 @@ export const api = {
     get: (runId: string) => request<PipelineRunDetail>(`/pipelines/${runId}`),
     scenarios: <T = Record<string, unknown>>(pipelineType: RunPipelinePayload["pipelineType"]) =>
       request<{ pipelineType: string; scenarios: T[] }>(`/pipelines/scenarios/${pipelineType}`),
+    liveFeed: <T = Record<string, unknown>>(
+      pipelineType: RunPipelinePayload["pipelineType"],
+      repo?: string
+    ) => {
+      const query = repo?.trim() ? `?repo=${encodeURIComponent(repo.trim())}` : "";
+      return request<LiveFeedResponse<T>>(`/pipelines/live-feed/${pipelineType}${query}`);
+    },
   },
 
   // ── Categories ─────────────────────────────────────────────────────────────
@@ -130,6 +296,18 @@ export const api = {
     update: (payload: Partial<Settings>) =>
       request<Settings>("/settings", { method: "PUT", body: JSON.stringify(payload) }),
     weightHistory: () => request<WeightHistoryEntry[]>("/settings/weight-history"),
+    connectors: () => request<ConnectorsReadinessResponse>("/settings/connectors"),
+    cmdb: () => request<{ nodes: CmdbServiceNode[] }>("/settings/cmdb"),
+    updateCmdb: (payload: {
+      reset?: boolean;
+      id?: string;
+      tier?: CmdbServiceNode["tier"];
+      reversibilityFloor?: number;
+    }) =>
+      request<{ updated: CmdbServiceNode | null; nodes: CmdbServiceNode[] }>("/settings/cmdb", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }),
   },
 
   // ── Audit Logs ─────────────────────────────────────────────────────────────
@@ -194,6 +372,31 @@ export const api = {
         method: "PUT",
         body: JSON.stringify(body),
       }),
+    resolve: (ticketId: string) =>
+      request<TicketSLAEntry>(`/sla/tickets/${ticketId}/resolve`, { method: "PATCH" }),
+  },
+
+  // ── Agent Workstation Remediation ──────────────────────────────────────────
+  agent: {
+    devices: () => request<AgentDevice[]>("/agent/devices"),
+    createEnrollment: (ttlSeconds = 600) =>
+      request<AgentEnrollmentResult>("/agent/enrollments", {
+        method: "POST",
+        body: JSON.stringify({ ttlSeconds }),
+      }),
+  },
+
+  // ── Webhooks (Admin simulation) ────────────────────────────────────────────
+  webhooks: {
+    simulate: (payload: {
+      provider: "github" | "sentry" | "jira";
+      event?: string;
+      payload: Record<string, unknown>;
+    }) =>
+      request<Record<string, unknown>>("/webhooks/simulate", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
   },
 
   // ── Alert Correlation ──────────────────────────────────────────────────────
@@ -225,6 +428,59 @@ export const api = {
     stepLatency: () => request<StepLatencyEntry[]>("/analytics/steps/latency"),
     topCategories: () => request<CategoryTopEntry[]>("/analytics/categories/top"),
     shadowAgreement: () => request<ShadowAgreementSummary>("/analytics/shadow-agreement"),
+  },
+
+  // ── Live Customer App Target Sandbox & MCP Server ──────────────────────────
+  target: {
+    status: () => request<TargetSiteSnapshot>("/target/status"),
+    mcpTools: () =>
+      request<{
+        serverName: string;
+        protocol: string;
+        transport: string;
+        tools: Array<{ name: string; description?: string }>;
+      }>("/target/mcp/tools"),
+    checkout: async (promoCode?: string) => {
+      const token = getToken();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const res = await fetch(`${BASE}/target/checkout`, {
+        method: "POST",
+        headers,
+        credentials: "include",
+        body: JSON.stringify({ promoCode }),
+      });
+      return res.json() as Promise<{
+        ok: boolean;
+        httpStatus: number;
+        orderId?: string;
+        message: string;
+        latencyMs: number;
+      }>;
+    },
+    submitTicket: (payload: {
+      title: string;
+      description: string;
+      category?: string;
+      priority?: string;
+      autoTrigger?: boolean;
+    }) =>
+      request<{
+        ticket: TargetSiteSnapshot["tickets"][number];
+        triggeredRunId?: string;
+        snapshot: TargetSiteSnapshot;
+      }>("/target/tickets", { method: "POST", body: JSON.stringify(payload) }),
+    inject: (faultKey: TargetFaultKey, autoTrigger = false) =>
+      request<{
+        faultKey: TargetFaultKey;
+        pipelineType: RunPipelinePayload["pipelineType"];
+        targetRefId: string;
+        summary: string;
+        suggestedPayload: RunPipelinePayload;
+        triggeredRunId?: string;
+        snapshot: TargetSiteSnapshot;
+      }>("/target/inject", { method: "POST", body: JSON.stringify({ faultKey, autoTrigger }) }),
+    reset: () => request<{ reset: boolean; snapshot: TargetSiteSnapshot }>("/target/reset", { method: "POST" }),
   },
 };
 
@@ -363,6 +619,9 @@ export interface PipelineRun {
 }
 
 export interface PipelineRunDetail extends PipelineRun {
+  decisionId?: string | null;
+  hasOverride?: boolean;
+  humanConfirmed?: { resolved: boolean; note?: string; confirmedAt: string } | null;
   decision?: string;
   ccepScore?: number;
   threshold?: number;
@@ -372,6 +631,35 @@ export interface PipelineRunDetail extends PipelineRun {
   signalBreakdown?: Decision["signalBreakdown"] & { policyVersion?: number; wouldAutoMerge?: boolean };
   stepResults?: Record<string, unknown>;
   liveHostTelemetry?: Record<string, unknown>;
+}
+
+export interface ConnectorStatusEntry {
+  id: string;
+  name: string;
+  category: string;
+  configured: boolean;
+  mode: string;
+  platform?: string;
+  capabilities: string[];
+}
+
+export interface ConnectorsReadinessResponse {
+  executionMode: "shadow" | "auto";
+  mockMode: boolean;
+  shadowNote: string;
+  connectors: ConnectorStatusEntry[];
+}
+
+export interface CmdbServiceNode {
+  id: string;
+  name: string;
+  tier: "CRITICAL_CORE" | "HIGH_DEPENDENCY" | "STANDARD" | "EDGE";
+  ownerTeam: string;
+  keywords: string[];
+  dependsOn: string[];
+  dependedBy: string[];
+  reversibilityFloor: number;
+  description: string;
 }
 
 export interface JiraScenario {
@@ -457,6 +745,36 @@ export interface StepLog {
   completedAt: string | null;
 }
 
+export interface PipelineRunSummary {
+  id: string;
+  type: RunPipelinePayload["pipelineType"];
+  status: "PENDING" | "RUNNING" | "COMPLETED" | "FAILED";
+  startedAt: string;
+  completedAt: string | null;
+  ticketTitle?: string;
+  externalTicketId?: string;
+  alertId?: string;
+  decision: string;
+  ccepScore: number | null;
+  hasOverride?: boolean;
+  isMockLLM?: boolean;
+  llmResponse?: string;
+}
+
+export interface AgentDevice {
+  id: string;
+  name: string;
+  platform: string;
+  lastSeenAt: string | null;
+  enrolledAt: string;
+}
+
+export interface AgentEnrollmentResult {
+  id: string;
+  code: string;
+  expiresAt: string;
+}
+
 export interface RunPipelinePayload {
   pipelineType: "TICKET_TRIAGE" | "INCIDENT_RESPONSE" | "KB_SELF_LEARNING" | "CI_TRIAGE" | "BUILD_DEPLOY" | "MERGEGATE";
   ticketId?: string;
@@ -464,6 +782,7 @@ export interface RunPipelinePayload {
   alertId?: string;
   ticketTitle?: string;
   ticketDescription?: string;
+  llmResponse?: string;
   categoryId?: string;
   actionType?: string;
   threshold?: number;

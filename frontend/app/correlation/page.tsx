@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StatefulButton } from "@/components/ui/stateful-button";
 import { Input } from "@/components/ui/input";
 import { api, type AlertGroup } from "@/lib/api";
-import { Link2, AlertTriangle, CheckCircle, GitBranch, RefreshCw, ChevronDown, ChevronRight } from "lucide-react";
+import { Link2, AlertTriangle, CheckCircle, GitBranch, RefreshCw, ChevronDown, ChevronRight, ArrowRight } from "lucide-react";
 
 const SEV_VARIANT: Record<string, "destructive" | "warning" | "default" | "secondary"> = {
   P0: "destructive", P1: "destructive",
@@ -203,15 +204,24 @@ export default function CorrelationPage() {
                       ))}
                     </div>
                   )}
-                  <Button
-                    variant="outline" size="sm"
-                    onClick={() => resolve(g.id)}
-                    disabled={resolving === g.id}
-                    className="text-emerald-600 border-emerald-200 hover:bg-emerald-50"
-                  >
-                    <CheckCircle size={12} className="mr-1.5" />
-                    {resolving === g.id ? "Resolving…" : "Mark Group Resolved"}
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/incidents?alertId=${encodeURIComponent(g.alertIds[0] || g.id.slice(0, 8))}&title=${encodeURIComponent(g.title)}&desc=${encodeURIComponent(g.rootCause || g.members?.map((m) => m.alertTitle).join("; ") || g.title)}&severity=${encodeURIComponent(g.severity)}`}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition-colors"
+                    >
+                      Investigate in Incident Response
+                      <ArrowRight size={12} />
+                    </Link>
+                    <Button
+                      variant="outline" size="sm"
+                      onClick={() => resolve(g.id)}
+                      disabled={resolving === g.id}
+                      className="text-emerald-600 border-emerald-200 hover:bg-emerald-50"
+                    >
+                      <CheckCircle size={12} className="mr-1.5" />
+                      {resolving === g.id ? "Resolving…" : "Mark Group Resolved"}
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>

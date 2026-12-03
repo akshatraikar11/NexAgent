@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, useCallback } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, type AuditLog } from "@/lib/api";
-import { Search, ChevronDown, ChevronRight } from "lucide-react";
+import { Search, ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
 
 const ENTITY_TYPES = ["All", "Decision", "Ticket", "Settings", "KBEntry"];
 
@@ -17,12 +18,15 @@ export default function AuditPage() {
   const [entityFilter, setEntityFilter] = useState("All");
   const [expanded, setExpanded] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true);
     api.audit.list()
       .then((data) => setLogs(Array.isArray(data) ? data : []))
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => { load(); }, [load]);
 
   const safeLogs = Array.isArray(logs) ? logs : [];
   const filtered = safeLogs.filter((l) => {
@@ -40,6 +44,7 @@ export default function AuditPage() {
     PIPELINE_RUN: "default",
     SETTINGS_UPDATE: "secondary",
     KB_INGEST: "success",
+    KB_MANUAL_ENTRY: "success",
   };
 
   return (
@@ -48,18 +53,21 @@ export default function AuditPage() {
 
         {/* Filters */}
         <Card>
-          <CardContent className="pt-4 flex flex-col sm:flex-row gap-3">
+          <CardContent className="pt-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
             <div className="relative flex-1">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <Input className="pl-8" placeholder="Search by action, entity, actor…" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
-            <div className="flex gap-1.5 flex-wrap">
+            <div className="flex gap-1.5 flex-wrap items-center">
               {ENTITY_TYPES.map((t) => (
                 <button key={t} onClick={() => setEntityFilter(t)}
-                  className={`px-3 py-1 rounded-full text-xs border transition-colors ${entityFilter === t ? "bg-primary/20 border-primary/40 text-primary" : "border-border text-muted-foreground hover:border-border/80"}`}>
+                  className={`px-3 py-1 rounded-full text-xs border transition-colors cursor-pointer ${entityFilter === t ? "bg-slate-900 border-slate-900 text-white font-medium" : "border-border text-muted-foreground hover:border-slate-300"}`}>
                   {t}
                 </button>
               ))}
+              <Button variant="outline" size="sm" onClick={load} className="ml-1">
+                <RefreshCw size={12} className="mr-1.5" />Refresh
+              </Button>
             </div>
           </CardContent>
         </Card>
@@ -88,8 +96,8 @@ export default function AuditPage() {
                   </thead>
                   <tbody>
                     {filtered.map((log) => (
-                      <>
-                        <tr key={log.id}
+                      <Fragment key={log.id}>
+                        <tr
                           onClick={() => setExpanded(expanded === log.id ? null : log.id)}
                           className="border-b border-border/30 hover:bg-accent/30 cursor-pointer transition-colors">
                           <td className="px-4 py-2.5 text-muted-foreground">
@@ -104,7 +112,7 @@ export default function AuditPage() {
                             </Badge>
                           </td>
                           <td className="px-4 py-2.5">
-                            <span className="text-xs">{log.entityType}</span>
+                            <span className="text-xs font-medium text-slate-800">{log.entityType}</span>
                             <span className="text-xs text-muted-foreground ml-1.5 font-mono">{log.entityId.slice(0, 10)}…</span>
                           </td>
                           <td className="px-4 py-2.5 text-xs text-muted-foreground">
@@ -112,18 +120,18 @@ export default function AuditPage() {
                           </td>
                         </tr>
                         {expanded === log.id && (
-                          <tr key={`${log.id}-expanded`} className="bg-accent/10">
+                          <tr className="bg-slate-50/80 border-b border-border/30">
                             <td colSpan={5} className="px-4 py-3">
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
-                                  <p className="text-xs font-medium text-muted-foreground mb-1.5">BEFORE</p>
-                                  <pre className="text-xs bg-black/20 rounded p-2 overflow-x-auto max-h-32 text-amber-300/80">
+                                  <p className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Before</p>
+                                  <pre className="text-xs font-mono bg-white border border-slate-200 rounded-lg p-2.5 overflow-x-auto max-h-40 text-slate-700">
                                     {log.before ? JSON.stringify(log.before, null, 2) : "null"}
                                   </pre>
                                 </div>
                                 <div>
-                                  <p className="text-xs font-medium text-muted-foreground mb-1.5">AFTER</p>
-                                  <pre className="text-xs bg-black/20 rounded p-2 overflow-x-auto max-h-32 text-emerald-300/80">
+                                  <p className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-500 mb-1.5">After</p>
+                                  <pre className="text-xs font-mono bg-white border border-slate-200 rounded-lg p-2.5 overflow-x-auto max-h-40 text-slate-800">
                                     {log.after ? JSON.stringify(log.after, null, 2) : "null"}
                                   </pre>
                                 </div>
@@ -131,7 +139,7 @@ export default function AuditPage() {
                             </td>
                           </tr>
                         )}
-                      </>
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>

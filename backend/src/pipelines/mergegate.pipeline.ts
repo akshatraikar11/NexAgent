@@ -21,12 +21,37 @@ import { getMergegateMode, getProtectedBranches } from '../ccep/constants.js';
 import { makeGuardrailStep } from './shared/guardrail-step.js';
 import { makeCcepEvaluateStep } from './shared/ccep-step.js';
 import { recordDecision } from './shared/record-decision.js';
+import { callTargetMcpTool } from '../target-sandbox/target-mcp-server.js';
+import type { TargetPR } from '../target-sandbox/target-state.service.js';
 
 const githubConnector = new GitHubMCPConnector();
 const slackConnector = new SlackMCPConnector();
 
 // Modules that always trigger escalation regardless of CCEP score
 const HIGH_RISK_MODULES = ['payments/', 'billing/', 'auth/', 'security/', 'api/checkout', 'crypto/'];
+
+/** ponytail: priority scoring uses stdlib toLowerCase/startsWith; upgrade to full parsed regex only if 50+ PRs queue simultaneously. */
+export function calculatePRPriority(pr: {
+  branch?: string;
+  author?: string;
+  createdAt?: string;
+  labels?: string[];
+}): number {
+  let score = 0;
+  const b = (pr.branch ?? '').toLowerCase();
+  if (b.includes('hotfix') || b.includes('urgent') || b.startsWith('fix/')) score += 50;
+  if (pr.author === 'senior-dev' || pr.author === 'cto') score += 30;
+  if (pr.labels?.some((l) => l.toLowerCase().includes('urgent') || l.toLowerCase().includes('priority'))) {
+    score += 100;
+  }
+  if (pr.createdAt) {
+    const ageMs = Date.now() - new Date(pr.createdAt).getTime();
+    const ageHours = ageMs / (1000 * 60 * 60);
+    if (ageHours < 2) score += 20;
+    else if (ageHours > 72) score -= 10;
+  }
+  return score;
+}
 
 /**
  * Explicit, checkable preconditions for auto-merging a PR.
@@ -140,6 +165,7 @@ export function evaluateMergePreconditions(
   if (!boundedDiffSize) failures.push(`diff out of bounds (${pr?.filesChanged ?? '?'} files, ${changedLines} lines)`);
   if (!targetBranchUnprotected) failures.push(`target branch '${pr?.baseBranch ?? '?'}' is protected`);
   if (!inputPassedPreLlmScreen) failures.push('PR title/body failed pre-llm-screen (prompt injection)');
+  if (ctx.metadata['hasMergeConflict'] === true) failures.push('unresolved merge conflict markers detected');
 
   return {
     requiredChecksGreen,
@@ -162,7 +188,35 @@ export const MERGEGATE_STEPS: Step[] = [
     dependsOn: [],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const prIdentifier = (ctx.metadata?.['prNumber'] as string) || 'PR-42';
-      const pr = await githubConnector.getPR(prIdentifier);
+      const liveItem = ctx.metadata?.['liveFeedItem'] as Record<string, unknown> | undefined;
+      const isLiveTarget = ctx.metadata?.['liveTarget'] === true;
+      const numericPr = Number(String(prIdentifier).replace(/^PR-/i, '')) || undefined;
+      const pr = liveItem && typeof liveItem === 'object'
+        ? {
+            prNumber: Number(liveItem['prNumber'] ?? 1),
+            title: String(liveItem['title'] ?? ctx.ticketTitle ?? 'Live Public PR'),
+            author: String(liveItem['author'] ?? 'contributor'),
+            branch: String(liveItem['branch'] ?? 'feature'),
+            baseBranch: String(liveItem['baseBranch'] ?? 'main'),
+            filesChanged: Number(liveItem['filesChanged'] ?? 1),
+            additions: Number(liveItem['additions'] ?? 0),
+            deletions: Number(liveItem['deletions'] ?? 0),
+            reviewsRequired: Number(liveItem['reviewsRequired'] ?? 1),
+            ciStatus: (String(liveItem['ciStatus'] ?? 'success') as 'success' | 'failure' | 'pending'),
+            riskLevel: (String(liveItem['riskLevel'] ?? 'low') as 'low' | 'medium' | 'high'),
+            touchedModules: Array.isArray(liveItem['touchedModules'])
+              ? (liveItem['touchedModules'] as unknown[]).map((m) => String(m))
+              : [],
+            description: String(liveItem['description'] ?? ctx.ticketDescription ?? ''),
+            headSha: typeof liveItem['headSha'] === 'string' ? liveItem['headSha'] : undefined,
+          }
+        : isLiveTarget
+          ? await callTargetMcpTool<TargetPR>('target_get_pr', numericPr ? { prNumber: numericPr } : {})
+          : await githubConnector.getPR(prIdentifier);
+
+      if ((pr as { hasMergeConflict?: boolean }).hasMergeConflict) {
+        ctx.metadata['hasMergeConflict'] = true;
+      }
 
       const screened = screenTicketInput(pr.title, pr.description);
       if (screened.wasRedacted) {
@@ -171,6 +225,9 @@ export const MERGEGATE_STEPS: Step[] = [
         ctx.metadata['injectionDetected'] = true;
       }
 
+      const priority = calculatePRPriority({ branch: pr.branch, author: pr.author, createdAt: (pr as { createdAt?: string }).createdAt });
+      ctx.metadata['prPriority'] = priority;
+
       ctx.ticketTitle = `PR #${pr.prNumber}: ${screened.title}`;
       ctx.ticketDescription = [
         `Author: ${pr.author}`,
@@ -178,6 +235,7 @@ export const MERGEGATE_STEPS: Step[] = [
         `Files changed: ${pr.filesChanged} (+${pr.additions} -${pr.deletions})`,
         `CI Status: ${pr.ciStatus}`,
         `Risk: ${pr.riskLevel}`,
+        `Priority: ${priority}`,
         `Modules: ${pr.touchedModules.join(', ')}`,
         `Description: ${screened.description}`,
       ].join(' | ');
@@ -192,7 +250,8 @@ export const MERGEGATE_STEPS: Step[] = [
       ctx.stepResults['fetch_pr'] = {
         ...pr,
         touchesHighRisk,
-        log: `Fetched PR #${pr.prNumber}: "${screened.title}" (${pr.filesChanged} files, +${pr.additions}/-${pr.deletions}, CI: ${pr.ciStatus}${touchesHighRisk ? ', HIGH-RISK MODULE' : ''})`,
+        priority,
+        log: `Fetched PR #${pr.prNumber}: "${screened.title}" (${pr.filesChanged} files, +${pr.additions}/-${pr.deletions}, CI: ${pr.ciStatus}${touchesHighRisk ? ', HIGH-RISK MODULE' : ''}, priority: ${priority})`,
       };
 
       return ctx;
@@ -213,8 +272,20 @@ export const MERGEGATE_STEPS: Step[] = [
         normalizedScore: 0,
       };
       let diffPreview = '';
+      const liveItem = ctx.metadata?.['liveFeedItem'] as Record<string, unknown> | undefined;
+      const isLiveTarget = ctx.metadata?.['liveTarget'] === true;
+      const numericPr = Number(String(prIdentifier).replace(/^PR-/i, '')) || undefined;
       try {
-        const diff = await githubConnector.getDiff(prIdentifier);
+        let diff: string;
+        if (liveItem && typeof liveItem === 'object' && typeof liveItem['diffPreview'] === 'string') {
+          diff = liveItem['diffPreview'];
+        } else if (isLiveTarget) {
+          const targetPr = await callTargetMcpTool<TargetPR>('target_get_pr', numericPr ? { prNumber: numericPr } : {});
+          diff = targetPr.diffPreview || '';
+          if (targetPr.hasMergeConflict) ctx.metadata['hasMergeConflict'] = true;
+        } else {
+          diff = await githubConnector.getDiff(prIdentifier);
+        }
         diffPreview = diff.slice(0, 1500);
         const addedLines = diff
           .split('\n')
@@ -403,8 +474,10 @@ export const MERGEGATE_STEPS: Step[] = [
       let wouldAutoMerge = isAutoResolve;
       const isRealMerge = process.env.MOCK_MODE !== 'true' && mode === 'auto';
       const evaluatedSha = (ctx.metadata['evaluatedHeadSha'] as string | undefined) ?? pr.headSha;
+      const isLivePublicReadOnly = ctx.metadata?.['livePublicReadOnly'] === true;
+      const isLiveTarget = ctx.metadata?.['liveTarget'] === true;
 
-      if (isAutoResolve && isRealMerge) {
+      if (!isLivePublicReadOnly && !isLiveTarget && isAutoResolve && isRealMerge) {
         const fresh = await githubConnector.getPR(pr.prNumber);
         const freshness = verifyMergeFreshness(
           { headSha: evaluatedSha, ciStatus: pr.ciStatus },
@@ -412,14 +485,82 @@ export const MERGEGATE_STEPS: Step[] = [
         );
         ctx.metadata['mergeFreshness'] = freshness;
         if (!freshness.ok) {
-          logger.warn(`[MERGEGATE] Merge freshness failed for PR #${pr.prNumber}: ${freshness.reason}`);
-          ctx.decision = 'ESCALATE';
-          isAutoResolve = false;
-          wouldAutoMerge = false;
+          logger.info(`[MERGEGATE] PR #${pr.prNumber} stale (${freshness.reason}) — attempting auto-rebase`);
+          const rebaseResult = await githubConnector.rebasePR(pr.prNumber);
+          ctx.metadata['rebaseAttempted'] = true;
+          ctx.metadata['rebaseResult'] = rebaseResult;
+          if (rebaseResult.success) {
+            logger.info(`[MERGEGATE] Auto-rebased PR #${pr.prNumber} successfully (new sha: ${rebaseResult.newHeadSha?.slice(0, 12)})`);
+            const rebasedPR = await githubConnector.getPR(pr.prNumber);
+            const rebasedFreshness = verifyMergeFreshness(
+              { headSha: rebaseResult.newHeadSha, ciStatus: 'success' },
+              { headSha: rebasedPR.headSha, ciStatus: rebasedPR.ciStatus }
+            );
+            ctx.metadata['mergeFreshness'] = rebasedFreshness;
+            if (rebasedFreshness.ok) {
+              logger.info(`[MERGEGATE] PR #${pr.prNumber} now fresh after rebase — continuing with merge`);
+            } else {
+              logger.warn(`[MERGEGATE] PR #${pr.prNumber} rebase succeeded but CI not green yet — escalating`);
+              ctx.decision = 'ESCALATE';
+              isAutoResolve = false;
+              wouldAutoMerge = false;
+            }
+          } else {
+            logger.warn(`[MERGEGATE] Auto-rebase failed for PR #${pr.prNumber}: ${rebaseResult.error} — escalating`);
+            ctx.decision = 'ESCALATE';
+            isAutoResolve = false;
+            wouldAutoMerge = false;
+          }
         }
       }
 
-      if (isAutoResolve && mode === 'recommend') {
+      if (isLivePublicReadOnly) {
+        ctx.metadata['wouldAutoMerge'] = isAutoResolve;
+        ctx.stepResults['execute_or_escalate'] = {
+          action: 'LIVE_PUBLIC_DRY_RUN_EVALUATED',
+          evaluatedOutcome: ctx.decision,
+          wouldAutoMerge: isAutoResolve,
+          mergegateMode: mode,
+          log: `Live Public Feed read-only evaluation for PR #${pr.prNumber}: ${ctx.decision} (CCEP ${ctx.ccepScore.toFixed(4)}) — GitHub merge/comment/review writes held`,
+        };
+      } else if (isLiveTarget) {
+        if (isAutoResolve) {
+          const mergeResult = await callTargetMcpTool('target_merge_pr', { prNumber: pr.prNumber });
+          const healthCheck = await callTargetMcpTool('target_get_site_health', {});
+          wouldAutoMerge = false;
+          ctx.metadata['wouldAutoMerge'] = false;
+          ctx.stepResults['execute_or_escalate'] = {
+            action: 'MCP_TARGET_PR_MERGED',
+            transport: 'MCP',
+            mcpTool: 'target_merge_pr',
+            mergeResult,
+            healthCheck,
+            mergegateMode: mode,
+            log: `Merged PR #${pr.prNumber} cleanly on ShopPulse via MCP target_merge_pr & bumped live release`,
+          };
+        } else {
+          const pre = ctx.metadata['mergePreconditions'] as MergePreconditions | undefined;
+          const reason = pre && !pre.allPassed
+            ? `preconditions failed: ${pre.failures.join('; ')}`
+            : `score ${ctx.ccepScore.toFixed(3)} >= numeric gate ${ctx.threshold}`;
+          const blockResult = await callTargetMcpTool('target_block_pr_conflict', {
+            prNumber: pr.prNumber,
+            reason,
+            reviewers: ['senior-dev-team'],
+          });
+          wouldAutoMerge = false;
+          ctx.metadata['wouldAutoMerge'] = false;
+          ctx.stepResults['execute_or_escalate'] = {
+            action: 'MCP_TARGET_PR_BLOCKED',
+            transport: 'MCP',
+            mcpTool: 'target_block_pr_conflict',
+            blockResult,
+            escalationReason: reason,
+            mergegateMode: mode,
+            log: `Blocked PR #${pr.prNumber} on ShopPulse via MCP target_block_pr_conflict (${reason})`,
+          };
+        }
+      } else if (isAutoResolve && mode === 'recommend') {
         const breakdown = ctx.signalBreakdown || {};
         const comment = [
           `NexAgent MergeGate recommendation (mode=recommend — no merge performed).`,

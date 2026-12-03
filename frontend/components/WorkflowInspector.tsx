@@ -1,7 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
+import { api } from "@/lib/api";
+import { ActionTakenBanner } from "@/components/ActionTakenBanner";
 import {
   ChevronDown,
   ChevronRight,
@@ -14,6 +17,11 @@ import {
   Scale,
   Wrench,
   Eye,
+  Copy,
+  ArrowRight,
+  Sparkles,
+  Radio,
+  GitBranch,
 } from "lucide-react";
 import type { StepState, PipelineResult } from "@/lib/usePipeline";
 
@@ -272,17 +280,31 @@ function extractIssueContext(stepResults: Record<string, unknown>): ExtractedIss
 export function WorkflowResolutionReport({
   result,
   labelFor,
+  onConfirmed,
 }: {
   result: PipelineResult;
   labelFor: (decision: string) => string;
+  onConfirmed?: () => void;
 }) {
+  const [kbSaveState, setKbSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [kbSaveMsg, setKbSaveMsg] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [localConfirm, setLocalConfirm] = useState<{ resolved: boolean; note: string } | null>(null);
+  const [confirmErr, setConfirmErr] = useState("");
+
   const stepResults = result.stepResults ?? {};
   const execStep = asRecord(stepResults.execute_or_escalate);
   const ccepStep = asRecord(stepResults.ccep_evaluate);
   const guardStep = asRecord(stepResults.run_guardrails);
   const diffStep = asRecord(stepResults.fetch_diff);
   const itilStep = asRecord(stepResults.classify_itil) ?? asRecord(stepResults.classify_severity);
+  const classifyErrStep = asRecord(stepResults.classify_error);
   const correlateStep = asRecord(stepResults.correlate_history);
+  const cmdbImpact = asRecord(execStep?.cmdbImpact) ?? asRecord(itilStep?.cmdbImpact) ?? asRecord(classifyErrStep?.cmdbImpact);
+  const jiraTransition = asRecord(execStep?.jiraTransitionResult);
+  const kbQualityStep = asRecord(stepResults.quality_gate);
+  const kbIngestStep = asRecord(stepResults.ingest_kb);
   const kbMatches = Array.isArray(stepResults.search_kb) ? stepResults.search_kb : [];
   const llmStep =
     asRecord(stepResults.generate_response) ??
@@ -301,9 +323,138 @@ export function WorkflowResolutionReport({
     (typeof llmStep?.geminiText === "string" ? llmStep.geminiText : undefined);
 
   const isShadowEvaluated =
-    result.executionMode === "shadow" || execStep?.action === "SHADOW_MODE_EVALUATED";
+    execStep?.action === "SHADOW_MODE_EVALUATED" ||
+    (!execStep && result.executionMode === "shadow");
+  const isLivePublicDryRun = execStep?.action === "LIVE_PUBLIC_DRY_RUN_EVALUATED";
+  const isMcpTargetExecuted =
+    execStep?.transport === "MCP" &&
+    (execStep?.verifiedMutation === true ||
+      String(execStep?.action ?? "").includes("RESOLVED") ||
+      String(execStep?.action ?? "").includes("MERGED") ||
+      String(execStep?.action ?? "").includes("RETRIED"));
 
   const activeThreshold = result.threshold ?? 0.32;
+  const isEscalated =
+    result.decision === "ESCALATE" || result.decision === "AUTO_RESOLVE_FAILED_VERIFICATION";
+
+  const handoffLinks: Array<{ href: string; label: string; tone?: "primary" | "default" }> = [];
+  if (result.pipelineType === "MERGEGATE") {
+    const pr = asRecord(stepResults.fetch_pr);
+    const branch = String(pr?.branch ?? "main");
+    if (pr?.ciStatus === "failure" || result.decision !== "AUTO_RESOLVE") {
+      handoffLinks.push({
+        href: `/ci?branch=${encodeURIComponent(branch)}&workflow=ci.yml`,
+        label: "Investigate CI Failure",
+        tone: "primary",
+      });
+    }
+    handoffLinks.push({
+      href: `/build-deploy?branch=${encodeURIComponent(branch)}&workflow=deploy.yml`,
+      label: "Handoff to Build & Deploy",
+      tone: result.decision === "AUTO_RESOLVE" ? "primary" : "default",
+    });
+  } else if (result.pipelineType === "CI_TRIAGE") {
+    const ci = asRecord(stepResults.fetch_ci_run);
+    const branch = String(ci?.branch ?? "main");
+    const wf = String(ci?.workflowName ?? "ci.yml");
+    if (result.decision === "AUTO_RESOLVE") {
+      handoffLinks.push({
+        href: `/build-deploy?branch=${encodeURIComponent(branch)}&workflow=${encodeURIComponent(wf)}`,
+        label: "Verify Build & Deploy",
+        tone: "primary",
+      });
+    } else {
+      handoffLinks.push({
+        href: `/mergegate?branch=${encodeURIComponent(branch)}`,
+        label: "Inspect PR in MergeGate",
+        tone: "primary",
+      });
+    }
+    handoffLinks.push({
+      href: `/incidents?alertId=${encodeURIComponent(String(ci?.runId ?? "CI-REG"))}&title=${encodeURIComponent(`CI Regression: ${wf}`)}&desc=${encodeURIComponent(String(ci?.errorLogs ?? "").slice(0, 260))}&severity=P2`,
+      label: "Open Incident Alert",
+    });
+  } else if (result.pipelineType === "BUILD_DEPLOY") {
+    const build = asRecord(stepResults.fetch_build);
+    const branch = String(build?.branch ?? "main");
+    const wf = String(build?.workflow ?? "deploy.yml");
+    const env = String(build?.environment ?? "staging");
+    handoffLinks.push({
+      href: `/incidents?alertId=${encodeURIComponent(String(build?.buildId ?? "DEPLOY-ERR"))}&title=${encodeURIComponent(`Deploy Failure: ${wf} [${env}]`)}&desc=${encodeURIComponent(String(build?.errorMessage ?? "").slice(0, 260))}&severity=${env === "production" ? "P0" : "P1"}`,
+      label: "Escalate to Incident Response",
+      tone: isEscalated || env === "production" ? "primary" : "default",
+    });
+    handoffLinks.push({
+      href: `/ci?branch=${encodeURIComponent(branch)}&workflow=${encodeURIComponent(wf)}`,
+      label: "Inspect Upstream CI",
+    });
+  } else if (result.pipelineType === "INCIDENT_RESPONSE") {
+    const alert = asRecord(stepResults.parse_alert);
+    const alertTitle = String(alert?.title ?? "Production Incident");
+    const alertDesc = `${String(alert?.description ?? "")}${llmText ? `\n\nDiagnosis: ${llmText.slice(0, 200)}` : ""}`.slice(0, 320);
+    handoffLinks.push({
+      href: `/triage?key=${encodeURIComponent(String(alert?.alertId ?? "INC-RCA"))}&title=${encodeURIComponent(`Post-Incident RCA: ${alertTitle}`)}&desc=${encodeURIComponent(alertDesc)}&category=INFRASTRUCTURE`,
+      label: "Open Follow-Up RCA Ticket",
+      tone: "primary",
+    });
+    handoffLinks.push({
+      href: "/correlation",
+      label: "Inspect Correlation",
+    });
+  } else if (result.pipelineType === "TICKET_TRIAGE") {
+    const ticket = asRecord(stepResults.fetch_ticket);
+    const cat = String(ticket?.category ?? "");
+    if (isEscalated || cat === "INFRASTRUCTURE" || cat === "SECURITY") {
+      handoffLinks.push({
+        href: `/incidents?alertId=${encodeURIComponent(String(ticket?.key ?? "TKT-INC"))}&title=${encodeURIComponent(String(ticket?.title ?? "Escalated Infrastructure Ticket"))}&desc=${encodeURIComponent(String(ticket?.description ?? "").slice(0, 260))}&severity=P2`,
+        label: "Escalate to Incident Response",
+        tone: "primary",
+      });
+    }
+    handoffLinks.push({
+      href: "/workflows",
+      label: "Value Stream Map",
+    });
+  }
+  const canPromoteToKb =
+    result.decision === "AUTO_RESOLVE" &&
+    result.pipelineType !== "KB_SELF_LEARNING" &&
+    Boolean(llmText && llmText.trim().length >= 10);
+
+  async function handleSaveToKb() {
+    if (!llmText || kbSaveState === "saving" || kbSaveState === "saved") return;
+    setKbSaveState("saving");
+    setKbSaveMsg("");
+    try {
+      await api.pipelines.run({
+        pipelineType: "KB_SELF_LEARNING",
+        ticketId: result.ticketId,
+        llmResponse: llmText,
+        metadata: { sourceRunId: result.runId },
+      });
+      setKbSaveState("saved");
+      setKbSaveMsg("Queued KB Self-Learning ingestion.");
+    } catch (e) {
+      setKbSaveState("error");
+      setKbSaveMsg(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  function handleCopySummary() {
+    const summaryText = [
+      `Run ID: ${result.runId}`,
+      `Pipeline: ${result.pipelineType ?? "PIPELINE"}`,
+      `Decision: ${result.decision} (${labelFor(result.decision)})`,
+      `CCEP Score: ${result.ccepScore.toFixed(4)} (threshold ${activeThreshold.toFixed(2)})`,
+      llmText ? `\nDiagnosis:\n${llmText}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    navigator.clipboard.writeText(summaryText).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }).catch(() => {});
+  }
   const guardrailFlagsList: string[] = [];
   if (Array.isArray(guardStep?.flags)) {
     for (const f of guardStep.flags) {
@@ -320,6 +471,43 @@ export function WorkflowResolutionReport({
 
   return (
     <div className="space-y-4 animate-fade-in">
+      {/* MCP Live Customer Website Reality Callout */}
+      {isMcpTargetExecuted && (
+        <div className="rounded-lg border border-emerald-300 bg-emerald-50/80 p-3 text-xs text-emerald-950 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold">
+              <CheckCircle2 size={14} className="text-emerald-700 shrink-0" />
+              <span>Executed Live via MCP (`{String(execStep?.mcpTool ?? "target_mcp")}`)</span>
+            </div>
+            <Link
+              href="/customer-site"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 hover:underline"
+            >
+              Verify on ShopPulse Website
+              <ArrowRight size={11} />
+            </Link>
+          </div>
+          <p className="text-emerald-900 leading-relaxed">
+            {String(execStep?.log ?? "Applied directly on the ShopPulse Customer Website target over @modelcontextprotocol/sdk.")}
+          </p>
+        </div>
+      )}
+
+      {/* Live Public Dry-Run Reality Callout */}
+      {isLivePublicDryRun && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50/80 p-3 text-xs text-blue-900 space-y-1">
+          <div className="flex items-center gap-1.5 font-semibold">
+            <Radio size={14} className="text-blue-700 shrink-0" />
+            <span>Live Public Feed Dry-Run — Third-Party Writes Held</span>
+          </div>
+          <p className="text-blue-800 leading-relaxed">
+            NexAgent ingested real external operational data, evaluated{" "}
+            <strong className="font-mono">{String(execStep?.evaluatedOutcome ?? result.decision)}</strong>{" "}
+            through guardrails, LLM diagnosis, and CCEP scoring, and safely held back mutations on external public repositories/issue trackers.
+          </p>
+        </div>
+      )}
+
       {/* Shadow Mode / Execution Reality Callout */}
       {isShadowEvaluated && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
@@ -330,10 +518,44 @@ export function WorkflowResolutionReport({
           <p className="text-amber-800 leading-relaxed">
             NexAgent scored this run as <strong className="font-mono">{String(execStep?.shadowOutcome ?? result.decision)}</strong>,
             logged the full reasoning below, and safely held back real Jira, GitHub, Slack, and Host mutations.
-            Switch Execution Mode to <span className="font-mono font-semibold">Auto</span> in Settings to execute live actions.
+            Enable <span className="font-mono font-semibold">Execute Live Actions (bypass Shadow Dry-Run)</span> before running, or set <span className="font-mono font-semibold">EXECUTION_MODE=auto</span> on the server.
           </p>
         </div>
       )}
+
+      {(execStep?.action === "INCIDENT_SUMMARY_ONLY" || execStep?.action === "MCP_TARGET_TICKET_HELD_NO_RUNBOOK") && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-950 space-y-1">
+          <div className="flex items-center gap-1.5 font-semibold">
+            <AlertTriangle size={14} className="text-amber-700 shrink-0" />
+            <span>Posted text is not a resolution</span>
+          </div>
+          <p className="text-amber-900 leading-relaxed">
+            CCEP scored this as safe enough to auto-act, but no mutating runbook ran (Slack/Jira text does not
+            repair an API, DNS, or checkout outage). The item is held. Use Customer Site live faults for verified
+            MCP repairs, or VPN/DNS tickets for host DNS flush.
+          </p>
+        </div>
+      )}
+
+      {execStep?.action === "KB_SUGGESTION_ONLY" && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-950 space-y-1">
+          <div className="flex items-center gap-1.5 font-semibold">
+            <AlertTriangle size={14} className="text-amber-700 shrink-0" />
+            <span>No mutating runbook — this is not a resolution</span>
+          </div>
+          <p className="text-amber-900 leading-relaxed">
+            CCEP scored the ticket as safe enough to auto-act, but NexAgent has no host/API action wired for this
+            category (a Jira comment is not a fix). A suggested reply was posted and the ticket is held for a human.
+            VPN/DNS tickets and ShopPulse live-target faults do run verified mutations.
+          </p>
+        </div>
+      )}
+
+      <ActionTakenBanner
+        decision={result.decision}
+        stepResults={result.stepResults}
+        problem={issueContext?.heading}
+      />
 
       {/* Core Decision Summary */}
       <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
@@ -350,7 +572,11 @@ export function WorkflowResolutionReport({
           >
             {result.decision === "AUTO_RESOLVE_FAILED_VERIFICATION"
               ? "VERIFICATION FAILED — ESCALATED"
-              : labelFor(result.decision)}
+              : execStep?.action === "KB_SUGGESTION_ONLY" ||
+                  execStep?.action === "INCIDENT_SUMMARY_ONLY" ||
+                  execStep?.action === "MCP_TARGET_TICKET_HELD_NO_RUNBOOK"
+                ? "HELD — COMMENT IS NOT A FIX"
+                : labelFor(result.decision)}
           </Badge>
         </div>
 
@@ -536,6 +762,51 @@ export function WorkflowResolutionReport({
             </div>
           )}
 
+          {/* CMDB Dependency & Blast-Radius Assessment */}
+          {cmdbImpact && (() => {
+            const matchedNode = asRecord(cmdbImpact.matchedNode);
+            const downstream = Array.isArray(cmdbImpact.downstreamServices)
+              ? cmdbImpact.downstreamServices.map(String)
+              : [];
+            const tier = String(cmdbImpact.tier ?? "EDGE");
+            const blastScore = Number(cmdbImpact.blastRadiusScore ?? 0);
+            const safeAuto = cmdbImpact.safeForAutoRemediation !== false;
+            return (
+              <div className={`rounded-md border p-2.5 text-[11px] space-y-1.5 ${safeAuto ? "bg-slate-50 border-slate-200" : "bg-amber-50/70 border-amber-200"}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-900">
+                    CMDB Service: {String(matchedNode?.name ?? "Isolated Endpoint / Edge")}
+                  </span>
+                  <div className="flex items-center gap-1.5 font-mono">
+                    <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                      tier === "CRITICAL_CORE" || tier === "HIGH_DEPENDENCY"
+                        ? "bg-rose-50 border-rose-200 text-rose-800"
+                        : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    }`}>
+                      {tier}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 tabular-nums">
+                      Blast {(blastScore * 100).toFixed(0)}%
+                    </span>
+                  </div>
+                </div>
+                {typeof cmdbImpact.reason === "string" && (
+                  <p className="text-slate-700 leading-snug">{cmdbImpact.reason}</p>
+                )}
+                {downstream.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    <span className="text-slate-500 font-mono">Downstream:</span>
+                    {downstream.map((svc) => (
+                      <span key={svc} className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono text-[10px] text-slate-800">
+                        {svc}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {preconditions && (
             <div className="space-y-1">
               <div className="text-[11px] font-semibold text-slate-700">Deterministic Merge Preconditions</div>
@@ -590,12 +861,30 @@ export function WorkflowResolutionReport({
               <Wrench size={13} className="text-blue-600 shrink-0" />
               <span>4. Action Executed</span>
             </div>
+            {typeof execStep?.playbook === "string" && (
+              <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-800">
+                {execStep.playbook}
+              </span>
+            )}
             {typeof execStep?.action === "string" && (
               <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800">
                 {execStep.action}
               </span>
             )}
           </div>
+
+          {jiraTransition && (
+            <div className={`text-[11px] font-mono px-2.5 py-1.5 rounded border ${
+              jiraTransition.success
+                ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                : "bg-slate-50 border-slate-200 text-slate-700"
+            }`}>
+              Jira Transition ({String(jiraTransition.mode ?? "mock")}):{" "}
+              {jiraTransition.success
+                ? `${String(jiraTransition.issueKey)} -> ${String(jiraTransition.transitionedTo)}`
+                : `Skipped/Failed (${String(jiraTransition.error ?? "unknown")})`}
+            </div>
+          )}
 
           {typeof execStep?.log === "string" && (
             <p className="text-xs text-slate-800 break-words">{execStep.log}</p>
@@ -611,7 +900,7 @@ export function WorkflowResolutionReport({
 
           {result.liveHostTelemetry && (() => {
             const tele = result.liveHostTelemetry;
-            const verified = Boolean(tele.executed && tele.dnsFlushed && tele.gatewayPing);
+            const verified = Boolean(tele.verificationPassed ?? (tele.executed && (tele.dnsFlushed || tele.gatewayPing)));
             return (
               <div
                 className={`p-3 border rounded-lg space-y-2 ${
@@ -634,15 +923,15 @@ export function WorkflowResolutionReport({
                     <p className="font-semibold text-slate-900">{tele.serviceStatus || "unknown"}</p>
                   </div>
                   <div className="bg-white p-1.5 rounded border border-slate-200">
-                    <p className="text-[10px] text-slate-500 uppercase font-mono">DNS Cache</p>
-                    <p className={`font-semibold ${tele.dnsFlushed ? "text-emerald-700" : "text-red-700"}`}>
-                      {tele.dnsFlushed ? "Flushed & Refreshed" : "Skipped / Failed"}
+                    <p className="text-[10px] text-slate-500 uppercase font-mono">Health / Cache</p>
+                    <p className={`font-semibold ${verified ? "text-emerald-700" : "text-red-700"}`}>
+                      {tele.dnsFlushed ? "DNS Flushed & Refreshed" : verified ? "Checks Passed" : "Skipped / Failed"}
                     </p>
                   </div>
                   <div className="bg-white p-1.5 rounded border border-slate-200">
-                    <p className="text-[10px] text-slate-500 uppercase font-mono">Gateway</p>
+                    <p className="text-[10px] text-slate-500 uppercase font-mono">Connectivity / Probe</p>
                     <p className={`font-semibold ${tele.gatewayPing ? "text-emerald-700" : "text-red-700"}`}>
-                      {tele.gatewayPing ? "Reachable" : "Unreachable"}
+                      {tele.gatewayPing ? "Reachable / Valid" : "Unreachable"}
                     </p>
                   </div>
                   <div className="bg-white p-1.5 rounded border border-slate-200">
@@ -652,14 +941,220 @@ export function WorkflowResolutionReport({
                     </p>
                   </div>
                 </div>
+                {Array.isArray(tele.actionsTaken) && tele.actionsTaken.length > 0 && (
+                  <ul className="space-y-0.5 text-[11px] text-slate-800 bg-white/80 p-2 rounded border border-slate-200 list-disc pl-5">
+                    {tele.actionsTaken.map((act, idx) => (
+                      <li key={idx}>{act}</li>
+                    ))}
+                  </ul>
+                )}
                 <p className="text-[11px] font-mono text-slate-800 bg-white/80 p-2 rounded border border-slate-200 break-words">
                   {tele.summary}
                 </p>
+                {Array.isArray(tele.commandLogs) && tele.commandLogs.length > 0 && (
+                  <pre className="text-[11px] font-mono text-slate-700 bg-white p-2 rounded border border-slate-200 whitespace-pre-wrap break-words max-h-36 overflow-y-auto">
+                    {tele.commandLogs.join("\n")}
+                  </pre>
+                )}
               </div>
             );
           })()}
         </div>
       )}
+
+      {/* KB Self-Learning outcome */}
+      {(kbQualityStep || kbIngestStep) && (
+        <div className="rounded-lg border border-slate-200 p-3 space-y-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+            <BookOpen size={13} className="text-blue-600 shrink-0" />
+            <span>Knowledge Base Ingestion Gate</span>
+          </div>
+          {kbQualityStep && (
+            <div className={`text-xs rounded px-2.5 py-1.5 border ${kbQualityStep.passed ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-amber-50 border-amber-200 text-amber-900"}`}>
+              Quality Gate: {kbQualityStep.passed ? "PASSED" : "BLOCKED"} — {String(kbQualityStep.reason ?? "")}
+            </div>
+          )}
+          {kbIngestStep && (
+            <div className={`text-xs rounded px-2.5 py-1.5 border ${kbIngestStep.ingested ? "bg-blue-50 border-blue-200 text-blue-900" : "bg-slate-50 border-slate-200 text-slate-700"}`}>
+              {kbIngestStep.ingested
+                ? `Ingested into KB vector store (${String(kbIngestStep.kbId ?? "OK")})`
+                : `Not ingested (${String(kbIngestStep.reason ?? "skipped")})`}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Interactive Requester / Operator Fix Confirmation Feedback Loop */}
+      {result.decisionId &&
+        result.decision === "AUTO_RESOLVE" &&
+        !isShadowEvaluated &&
+        !isLivePublicDryRun && (() => {
+          const confirmed = localConfirm ?? (result.humanConfirmed
+            ? { resolved: result.humanConfirmed.resolved, note: result.humanConfirmed.note ?? "" }
+            : null);
+
+          const submitConfirm = async (resolved: boolean) => {
+            if (!result.decisionId) return;
+            setConfirmBusy(true);
+            setConfirmErr("");
+            try {
+              const res = await api.decisions.confirm(result.decisionId, resolved);
+              setLocalConfirm({ resolved: res.resolved, note: res.note });
+              onConfirmed?.();
+            } catch (e) {
+              setConfirmErr(e instanceof Error ? e.message : String(e));
+            } finally {
+              setConfirmBusy(false);
+            }
+          };
+
+          return (
+            <div className={`rounded-lg border p-3 space-y-2 text-xs ${
+              confirmed
+                ? confirmed.resolved
+                  ? "bg-emerald-50/70 border-emerald-200"
+                  : "bg-amber-50 border-amber-300"
+                : "bg-blue-50/60 border-blue-200"
+            }`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900">
+                  {confirmed
+                    ? confirmed.resolved
+                      ? "Resolution Verified by User / Operator"
+                      : "Reported Unresolved — Reopened & Category Penalized"
+                    : "Did this fix the issue?"}
+                </span>
+                {confirmed && (
+                  <span className={`font-mono text-[10px] font-semibold px-2 py-0.5 rounded border ${
+                    confirmed.resolved
+                      ? "bg-white border-emerald-300 text-emerald-800"
+                      : "bg-white border-amber-300 text-amber-800"
+                  }`}>
+                    {confirmed.resolved ? "CONFIRMED_FIXED" : "OVERRIDE_TO_ESCALATE"}
+                  </span>
+                )}
+              </div>
+              {confirmed ? (
+                <p className="text-[11px] text-slate-700 leading-relaxed">{confirmed.note}</p>
+              ) : (
+                <div className="flex flex-wrap gap-2 items-center">
+                  <button
+                    type="button"
+                    disabled={confirmBusy}
+                    onClick={() => submitConfirm(true)}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <CheckCircle2 size={13} />
+                    Yes — Mark Verified
+                  </button>
+                  <button
+                    type="button"
+                    disabled={confirmBusy}
+                    onClick={() => submitConfirm(false)}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <XCircle size={13} />
+                    No — Still Broken, Reopen &amp; Penalize Category
+                  </button>
+                </div>
+              )}
+              {confirmErr && <p className="text-[11px] text-rose-700">{confirmErr}</p>}
+            </div>
+          );
+        })()}
+
+      {/* Contextual Workflow Next Actions */}
+      <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isEscalated && (
+              <Link
+                href="/approvals"
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors"
+              >
+                Review in Approvals
+                <ArrowRight size={12} />
+              </Link>
+            )}
+            {canPromoteToKb && (
+              <button
+                type="button"
+                onClick={handleSaveToKb}
+                disabled={kbSaveState === "saving" || kbSaveState === "saved"}
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <Sparkles size={12} />
+                {kbSaveState === "saving"
+                  ? "Queuing KB…"
+                  : kbSaveState === "saved"
+                    ? "Queued for KB"
+                    : "Save Resolution to KB"}
+              </button>
+            )}
+            {result.pipelineType !== "KB_SELF_LEARNING" && (
+              <Link
+                href="/ccep"
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-medium transition-colors"
+              >
+                CCEP Explainability
+                <ArrowRight size={12} />
+              </Link>
+            )}
+            {result.pipelineType === "KB_SELF_LEARNING" && (
+              <Link
+                href="/knowledge-base"
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-medium transition-colors"
+              >
+                View Knowledge Base
+                <ArrowRight size={12} />
+              </Link>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleCopySummary}
+            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-medium transition-colors cursor-pointer"
+          >
+            <Copy size={12} />
+            {copied ? "Copied" : "Copy Summary"}
+          </button>
+        </div>
+        {kbSaveMsg && (
+          <div className={`text-[11px] flex items-center justify-between gap-2 px-2 py-1 rounded ${kbSaveState === "error" ? "bg-rose-50 text-rose-700" : "bg-blue-50 text-blue-800"}`}>
+            <span>{kbSaveMsg}</span>
+            {kbSaveState === "saved" && (
+              <Link href="/knowledge-base" className="font-semibold underline shrink-0">
+                Open KB →
+              </Link>
+            )}
+          </div>
+        )}
+
+        {handoffLinks.length > 0 && (
+          <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
+            <div className="flex items-center gap-1 text-[10px] font-mono font-semibold uppercase tracking-wider text-slate-500">
+              <GitBranch size={11} className="text-blue-600" />
+              <span>Connected Workflow Handoffs</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {handoffLinks.map((hl) => (
+                <Link
+                  key={hl.href + hl.label}
+                  href={hl.href}
+                  className={
+                    hl.tone === "primary"
+                      ? "inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-medium transition-colors"
+                      : "inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-medium transition-colors"
+                  }
+                >
+                  {hl.label}
+                  <ArrowRight size={11} />
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="flex justify-between items-center text-[11px] text-slate-500 pt-1 border-t border-slate-200">
         <span>Run ID</span>

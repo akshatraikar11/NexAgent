@@ -15,6 +15,7 @@ import { bootstrapQueueWorkers } from '../orchestrator/queue/bootstrap.js';
 import { MOCK_JIRA_ISSUES } from '../mcp/mock-data/jira.mock.js';
 import { MOCK_SENTRY_ALERTS } from '../mcp/mock-data/sentry.mock.js';
 import { MOCK_CI_RUNS, MOCK_BUILDS, MOCK_PRS, MOCK_PR_DIFFS } from '../mcp/mock-data/github.mock.js';
+import { getLiveFeed, type LiveFeedPipelineType } from '../services/live-feed.service.js';
 
 export const pipelineRouter = Router();
 
@@ -71,6 +72,7 @@ pipelineRouter.post('/run', authenticateJWT, pipelineLimiter, async (req: Authen
       alertId: input.alertId,
       ticketTitle: input.ticketTitle,
       ticketDescription: input.ticketDescription,
+      llmResponse: input.llmResponse,
       categoryId: input.categoryId,
       actionType: input.actionType,
       threshold: input.threshold,
@@ -126,12 +128,112 @@ pipelineRouter.get('/scenarios/:type', authenticateJWT, (req: AuthenticatedReque
         pipelineType: type,
         scenarios: Object.values(MOCK_PRS).map((pr) => ({
           ...pr,
-          diffPreview: MOCK_PR_DIFFS[`PR-${pr.prNumber}`] ?? '',
+          diffPreview: MOCK_PR_DIFFS[`PR-${pr.prNumber}`] ?? MOCK_PR_DIFFS[`PR-FF-${pr.prNumber}`] ?? '',
         })),
       });
       return;
     default:
       res.status(400).json({ error: 'VALIDATION_ERROR', message: `Unsupported scenario pipelineType: ${type}` });
+  }
+});
+
+/**
+ * GET /pipelines/live-feed/:type?repo=expressjs/express
+ * Fetches real live operational items (Bugzilla, GitHub Status, Cloudflare Status,
+ * GitHub Actions failing runs, GitHub open PRs + diffs) with safe cached fallback.
+ */
+pipelineRouter.get('/live-feed/:type', authenticateJWT, async (req: AuthenticatedRequest, res: Response, next) => {
+  try {
+    const type = String(req.params.type || '').toUpperCase();
+    const supported = new Set<LiveFeedPipelineType>([
+      'TICKET_TRIAGE',
+      'INCIDENT_RESPONSE',
+      'CI_TRIAGE',
+      'BUILD_DEPLOY',
+      'MERGEGATE',
+    ]);
+    if (!supported.has(type as LiveFeedPipelineType)) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: `Unsupported live-feed pipelineType: ${type}` });
+      return;
+    }
+
+    const repo = typeof req.query.repo === 'string' ? req.query.repo : undefined;
+    const feed = await getLiveFeed(type as LiveFeedPipelineType, repo);
+    res.json(feed);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('Invalid GitHub repository')) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: error.message });
+      return;
+    }
+    next(error);
+  }
+});
+
+/**
+ * GET /pipelines
+ * List recent pipeline runs (filterable by ?type=..., org-isolated & IDOR-safe).
+ */
+pipelineRouter.get('/', authenticateJWT, async (req: AuthenticatedRequest, res: Response, next) => {
+  try {
+    const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit ?? '20'), 10) || 20));
+    const rawType = typeof req.query.type === 'string' ? req.query.type.toUpperCase() : undefined;
+    const validTypes = new Set<PipelineType>([
+      'TICKET_TRIAGE',
+      'INCIDENT_RESPONSE',
+      'KB_SELF_LEARNING',
+      'CI_TRIAGE',
+      'BUILD_DEPLOY',
+      'MERGEGATE',
+    ]);
+    const typeFilter = rawType && validTypes.has(rawType as PipelineType) ? (rawType as PipelineType) : undefined;
+
+    const runs = await prisma.pipelineRun.findMany({
+      where: {
+        ...(typeFilter ? { type: typeFilter } : {}),
+        ...(req.user?.orgId ? { orgId: req.user.orgId } : {}),
+      },
+      orderBy: { startedAt: 'desc' },
+      take: limit,
+      include: {
+        decisions: {
+          take: 1,
+          orderBy: { createdAt: 'desc' },
+          include: { humanOverrides: { take: 1 } },
+        },
+      },
+    });
+
+    const visible = req.user!.role === 'ADMIN'
+      ? runs
+      : runs.filter((r) => {
+          const ctx = (r.context as Record<string, unknown>) || {};
+          return !ctx.userId || ctx.userId === req.user!.userId;
+        });
+
+    res.json(
+      visible.map((r) => {
+        const ctx = (r.context as Record<string, unknown>) || {};
+        const dec = r.decisions?.[0];
+        const meta = (ctx.metadata as Record<string, unknown>) || {};
+        return {
+          id: r.id,
+          type: r.type,
+          status: r.status,
+          startedAt: r.startedAt,
+          completedAt: r.completedAt,
+          ticketTitle: (ctx.ticketTitle as string | undefined) ?? undefined,
+          externalTicketId: (ctx.externalTicketId as string | undefined) ?? undefined,
+          alertId: (ctx.alertId as string | undefined) ?? undefined,
+          decision: dec?.decision ?? (r.status === 'COMPLETED' ? 'AUTO_RESOLVE' : 'PENDING'),
+          ccepScore: dec?.ccepScore ?? null,
+          hasOverride: Boolean(dec?.humanOverrides && dec.humanOverrides.length > 0),
+          isMockLLM: (meta.isMockLLM as boolean | undefined) ?? undefined,
+          llmResponse: (ctx.llmResponse as string | undefined) ?? undefined,
+        };
+      })
+    );
+  } catch (error) {
+    next(error);
   }
 });
 
@@ -177,9 +279,34 @@ pipelineRouter.get('/:runId', authenticateJWT, async (req: AuthenticatedRequest,
     const liveHostTelemetry = metadata.liveHostTelemetry || stepResults['execute_or_escalate']?.liveHostTelemetry;
 
     const activePolicy = decision ? null : await getActivePolicy();
+    let hasOverride = false;
+    let humanConfirmed: { resolved: boolean; note?: string; confirmedAt: string } | null = null;
+    if (decision?.id) {
+      const [overrideRow, auditRow] = await Promise.all([
+        prisma.humanOverride.findUnique({ where: { decisionId: decision.id } }).catch(() => null),
+        prisma.auditLog.findFirst({
+          where: { entityType: 'Decision', entityId: decision.id, action: 'HUMAN_RESOLUTION_CONFIRMATION' },
+          orderBy: { timestamp: 'desc' },
+        }).catch(() => null),
+      ]);
+      hasOverride = Boolean(overrideRow);
+      if (auditRow?.after && typeof auditRow.after === 'object') {
+        const d = auditRow.after as Record<string, unknown>;
+        if (typeof d.resolved === 'boolean') {
+          humanConfirmed = {
+            resolved: d.resolved,
+            note: typeof d.note === 'string' ? d.note : undefined,
+            confirmedAt: auditRow.timestamp.toISOString(),
+          };
+        }
+      }
+    }
 
     res.json({
       ...run,
+      decisionId: decision?.id ?? null,
+      hasOverride,
+      humanConfirmed,
       decision: decision?.decision ?? 'PENDING',
       ccepScore: decision?.ccepScore ?? 0,
       threshold: decision?.threshold ?? activePolicy?.threshold ?? config.ccepThreshold,

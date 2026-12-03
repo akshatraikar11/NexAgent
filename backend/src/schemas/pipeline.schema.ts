@@ -7,6 +7,7 @@ export const RunPipelineInputSchema = z.object({
   alertId: z.string().optional(),
   ticketTitle: z.string().optional(),
   ticketDescription: z.string().optional(),
+  llmResponse: z.string().optional(),
   categoryId: z.string().optional(),
   actionType: z.string().optional(),
   threshold: z.number().optional(),

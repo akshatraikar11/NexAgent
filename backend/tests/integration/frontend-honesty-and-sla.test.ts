@@ -53,18 +53,17 @@ describe('Phase 6 — Honest Frontend Grep Guards & SLA Policy Persistence', () 
       }
     });
 
-    it('replaces fake Sidebar/Header indicators with live /health bindings and cleans onboarding', () => {
+    it('removes fake or redundant Sidebar/Header health-check indicators and cleans onboarding', () => {
       const sidebar = fs.readFileSync(path.join(frontendDir, 'components', 'Sidebar.tsx'), 'utf-8');
       expect(sidebar).not.toContain('SENTINEL ONLINE');
+      expect(sidebar).not.toContain('ENGINE ONLINE');
       expect(sidebar).not.toContain('99.98%');
-      expect(sidebar).toContain('api.health()');
+      expect(sidebar).not.toContain('api.health()');
 
       const header = fs.readFileSync(path.join(frontendDir, 'components', 'Header.tsx'), 'utf-8');
       expect(header).not.toContain('http://localhost:3001/health');
-      expect(header).toContain('api.health()');
-      expect(header).toContain('MOCK');
-      expect(header).toContain('SHADOW');
-      expect(header).toContain('AUTO');
+      expect(header).not.toContain('ms API');
+      expect(header).not.toContain('api.health()');
 
       const onboarding = fs.readFileSync(path.join(frontendDir, 'app', 'onboarding', 'page.tsx'), 'utf-8');
       expect(onboarding).not.toContain('0.34');

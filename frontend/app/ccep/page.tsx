@@ -1,32 +1,43 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { api, type Decision, type Settings } from "@/lib/api";
 import { RadarChart, Radar, PolarGrid, PolarAngleAxis, ResponsiveContainer, Tooltip } from "recharts";
-import { AlertCircle, CheckCircle2, Search, BarChart3 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Search, BarChart3, ArrowRight } from "lucide-react";
+
+const PIPELINE_ROUTE: Record<string, string> = {
+  TICKET_TRIAGE: "/triage",
+  INCIDENT_RESPONSE: "/incidents",
+  CI_TRIAGE: "/ci",
+  BUILD_DEPLOY: "/build-deploy",
+  MERGEGATE: "/mergegate",
+  KB_SELF_LEARNING: "/knowledge-base",
+};
+
+function getDecisionTitle(dec: Decision): string {
+  const ctx = (dec.pipelineRun?.context ?? {}) as Record<string, unknown>;
+  return (
+    dec.ticket?.title ??
+    (typeof ctx.ticketTitle === "string" && ctx.ticketTitle ? ctx.ticketTitle : undefined) ??
+    `Decision ${dec.id.slice(0, 12)}…`
+  );
+}
 
 export default function CCEPPage() {
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [selected, setSelected] = useState<Decision | null>(null);
+  const [search, setSearch] = useState("");
   const [assertionError, setAssertionError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    Promise.all([api.decisions.list().catch(() => []), api.settings.get().catch(() => null)])
-      .then(([d, s]) => {
-        setDecisions(d as Decision[]);
-        setSettings(s);
-      })
-      .finally(() => setLoading(false));
-  }, []);
 
   function selectDecision(dec: Decision) {
     setSelected(dec);
 
-    // Dev-mode assertion: sum(contributions) == ccepScore (spec §10)
     const sb = dec.signalBreakdown;
     const sum = Number(
       (sb.modelConfidenceContribution + sb.historicalErrorRateContribution +
@@ -34,11 +45,35 @@ export default function CCEPPage() {
     );
     const diff = Math.abs(sum - dec.ccepScore);
     if (diff > 0.001) {
-      setAssertionError(`Dev assertion FAIL: sum(contributions)=${sum} != ccepScore=${dec.ccepScore} (diff=${diff.toFixed(6)})`);
+      setAssertionError(`Attribution mismatch: sum(contributions)=${sum} != ccepScore=${dec.ccepScore} (diff=${diff.toFixed(6)})`);
     } else {
       setAssertionError(null);
     }
   }
+
+  useEffect(() => {
+    Promise.all([api.decisions.list(1, 100).catch(() => []), api.settings.get().catch(() => null)])
+      .then(([d, s]) => {
+        const list = d as Decision[];
+        setDecisions(list);
+        setSettings(s);
+        if (list.length > 0) {
+          selectDecision(list[0]);
+        }
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  const filteredDecisions = decisions.filter((d) => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (
+      getDecisionTitle(d).toLowerCase().includes(q) ||
+      (d.pipelineRun?.type ?? "").toLowerCase().includes(q) ||
+      d.decision.toLowerCase().includes(q) ||
+      d.id.toLowerCase().includes(q)
+    );
+  });
 
   const sb = selected?.signalBreakdown;
   const radarData = sb ? [
@@ -48,40 +83,56 @@ export default function CCEPPage() {
     { signal: "Reversibility", value: Number((sb.actionReversibilityContribution).toFixed(4)), weight: settings?.weights.w4 ?? 0 },
   ] : [];
 
+  const selectedRunHref =
+    selected?.pipelineRun?.type && selected?.pipelineRunId
+      ? `${PIPELINE_ROUTE[selected.pipelineRun.type] ?? "/triage"}?runId=${encodeURIComponent(selected.pipelineRunId)}`
+      : null;
+
   return (
       <div className="space-y-6 w-full">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Decision selector */}
           <Card className="lg:col-span-1">
-            <CardHeader><CardTitle className="flex items-center gap-2"><Search size={14} className="text-primary" />Select Decision</CardTitle></CardHeader>
+            <CardHeader className="space-y-2.5">
+              <CardTitle className="flex items-center gap-2"><Search size={14} className="text-primary" />Select Decision</CardTitle>
+              <Input
+                placeholder="Search by title, workflow, decision..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="h-8 text-xs"
+              />
+            </CardHeader>
             <CardContent>
               {loading ? (
                 <div className="space-y-2">
                   {[1,2,3,4,5].map((i) => <div key={i} className="h-12 rounded-lg shimmer" />)}
                 </div>
-              ) : decisions.length === 0 ? (
+              ) : filteredDecisions.length === 0 ? (
                 <div className="text-center py-10 space-y-2">
                   <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center mx-auto">
                     <Search size={18} className="text-primary/40" />
                   </div>
-                  <p className="text-sm text-muted-foreground">No decisions. Run a pipeline first.</p>
+                  <p className="text-sm text-muted-foreground">No matching decisions.</p>
                 </div>
               ) : (
-                <div className="space-y-1.5 max-h-96 overflow-y-auto pr-1">
-                  {decisions.slice(0, 50).map((d) => (
+                <div className="space-y-1.5 max-h-[34rem] overflow-y-auto pr-1">
+                  {filteredDecisions.slice(0, 60).map((d) => (
                     <button key={d.id} onClick={() => selectDecision(d)}
-                      className={`w-full text-left rounded-xl px-3 py-2.5 text-xs transition-all duration-200 ease-spring ${
+                      className={`w-full text-left rounded-xl px-3 py-2.5 text-xs transition-all duration-200 border ${
                         selected?.id === d.id
-                          ? "bg-primary/15 border border-primary/30 shadow-[0_0_12px_rgba(91,78,250,0.1)]"
-                          : "hover:bg-accent/60 border border-transparent"
+                          ? "bg-blue-50 border-blue-400 shadow-sm"
+                          : "hover:bg-slate-50 border-transparent"
                       }`}>
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-muted-foreground">{d.id.slice(0, 12)}…</span>
-                        <Badge variant={d.decision === "AUTO_RESOLVE" ? "success" : "warning"} className="text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900 truncate">{getDecisionTitle(d)}</span>
+                        <Badge variant={d.decision === "AUTO_RESOLVE" ? "success" : "warning"} className="text-[10px] font-mono shrink-0">
                           {d.ccepScore.toFixed(3)}
                         </Badge>
                       </div>
-                      <div className="text-muted-foreground mt-0.5">{new Date(d.createdAt).toLocaleDateString()}</div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 mt-1">
+                        <span className="font-mono">{d.pipelineRun?.type ?? "PIPELINE"}</span>
+                        <span>{new Date(d.createdAt).toLocaleDateString()}</span>
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -102,14 +153,22 @@ export default function CCEPPage() {
               </Card>
             ) : (
               <>
-                {/* Dev assertion result */}
+                {/* Score Attribution check */}
                 {assertionError ? (
-                  <div className="flex items-center gap-2 text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2 animate-fade-in">
-                    <AlertCircle size={14} />{assertionError}
+                  <div className="flex items-center justify-between gap-2 text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2 animate-fade-in">
+                    <span className="inline-flex items-center gap-2"><AlertCircle size={14} />{assertionError}</span>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2 text-xs text-emerald-600 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 animate-fade-in">
-                    <CheckCircle2 size={14} />Dev assertion PASS: sum(contributions) == ccepScore ({selected.ccepScore.toFixed(4)})
+                  <div className="flex items-center justify-between gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 animate-fade-in">
+                    <span className="inline-flex items-center gap-2">
+                      <CheckCircle2 size={14} />
+                      Score attribution verified: sum(w₁…w₄) = {selected.ccepScore.toFixed(4)}
+                    </span>
+                    {selectedRunHref && (
+                      <Link href={selectedRunHref} className="font-semibold text-emerald-800 hover:underline inline-flex items-center gap-1 shrink-0">
+                        Open Pipeline Run <ArrowRight size={12} />
+                      </Link>
+                    )}
                   </div>
                 )}
 

@@ -51,4 +51,38 @@ describe('Mandatory Pipeline 2: Incident Response End-to-End Test', () => {
     expect(finalCtx.decision).toBe('ESCALATE');
     expect(finalCtx.ccepScore).toBeGreaterThanOrEqual(0.30);
   });
+
+  it('does not claim AUTO_RESOLVE for Slack-only incident summaries', async () => {
+    const initialContext: PipelineContext = {
+      runId: 'incident-run-summary-only',
+      alertId: 'INC-7702',
+      ticketTitle: 'Minor memory spike on staging worker',
+      ticketDescription: 'Memory usage exceeded 80% threshold. No user impact.',
+      actionType: 'slack_notification',
+      kbMatches: [],
+      llmResponse: '',
+      geminiConfidence: 0,
+      groqConfidence: 0,
+      cosineSimilarity: 0,
+      modelConfidence: 0,
+      dualModelAgreed: true,
+      guardrailFlags: [],
+      guardrailFlagCount: 0,
+      normalizedGuardrailScore: 0,
+      historicalErrorRate: 0.05,
+      actionReversibilityWeight: 0.3,
+      ccepScore: 0,
+      threshold: 0.70,
+      decision: 'PENDING',
+      stepResults: {},
+      metadata: {},
+    };
+
+    const finalCtx = await runPipeline(INCIDENT_RESPONSE_STEPS, initialContext, { backoffBaseMs: 1 });
+    expect(finalCtx.metadata['ccepWantedAutoResolve']).toBe(true);
+    expect(finalCtx.decision).toBe('ESCALATE');
+    expect((finalCtx.stepResults['execute_or_escalate'] as { action?: string }).action).toBe(
+      'INCIDENT_SUMMARY_ONLY'
+    );
+  });
 });

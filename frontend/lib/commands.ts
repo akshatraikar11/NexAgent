@@ -16,6 +16,8 @@ import {
   Settings,
   BarChart3,
   Sliders,
+  Network,
+  Store,
   type LucideIcon,
 } from "lucide-react";
 
@@ -32,6 +34,8 @@ export const NEXAGENT_COMMANDS: NexAgentCommand[] = [
   // Overview
   { label: "Operations Overview", href: "/", category: "Overview", icon: Home, desc: "Executive mesh health, CCEP gates & live search", keywords: ["home", "summary"] },
   { label: "Operations Dashboard", href: "/dashboard", category: "Overview", icon: LayoutDashboard, desc: "Decision breakdown, category overrides & drift", keywords: ["metrics", "kpi"] },
+  { label: "Value Stream Interconnectivity", href: "/workflows", category: "Overview", icon: Network, desc: "How all 5 DevSecOps & ITIL workflows connect + live benchmarks", keywords: ["value stream", "map", "dora", "benchmarks", "interconnectivity"] },
+  { label: "Live Customer App (ShopPulse MCP)", href: "/customer-site", category: "Overview", icon: Store, desc: "Break & repair the live customer website via MCP & API", keywords: ["customer", "shoppulse", "sandbox", "mcp", "live", "simulation"] },
 
   // Pipelines
   { label: "Ticket Triage & Host Fix", href: "/triage", category: "Pipelines", icon: Ticket, desc: "Jira Cloud triage & workstation DNS remediation", keywords: ["jira", "vpn", "dns", "windows"] },

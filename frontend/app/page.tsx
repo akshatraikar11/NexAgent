@@ -11,23 +11,12 @@ import {
   TextRevealCardTitle,
   TextRevealCardDescription,
 } from "@/components/ui/text-reveal-card";
-import { api, type Decision, type Settings, type HealthStatus } from "@/lib/api";
+import { api, type Decision, type Settings, type HealthStatus, type SLASummary, type AlertGroup } from "@/lib/api";
 import {
-  Cpu, Database, Zap, Server, Bot, Terminal, Layers, Play,
+  Cpu, Terminal, Layers, Play,
   Ticket, AlertTriangle, GitBranch, Rocket, GitMerge, BookOpen,
-  ArrowRight, ChevronDown
+  ArrowRight, ChevronDown, ClipboardList, Clock, Link2, Settings as SettingsIcon
 } from "lucide-react";
-
-function ServiceDot({ status }: { status?: string }) {
-  const isUp = status === "UP" || status === "CHROMA" || status === "AUTO";
-  return (
-    <span
-      className={`w-2 h-2 rounded-full inline-block ${
-        isUp ? "bg-emerald-500" : status === "MOCK" || status === "FALLBACK" || status === "SHADOW" ? "bg-amber-500" : "bg-rose-500"
-      }`}
-    />
-  );
-}
 
 function timeAgo(date: string) {
   const seconds = Math.floor((Date.now() - new Date(date).getTime()) / 1000);
@@ -39,33 +28,29 @@ function timeAgo(date: string) {
 
 export default function OverviewPage() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
-  const [healthLatency, setHealthLatency] = useState<string>("—");
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [slaSummary, setSlaSummary] = useState<SLASummary | null>(null);
+  const [openAlertGroups, setOpenAlertGroups] = useState(0);
   const [error, setError] = useState("");
-  const [lastChecked, setLastChecked] = useState<Date | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
   function loadAll() {
     setIsRefreshing(true);
-    const t0 = performance.now();
     Promise.all([
-      api.health().then((h) => {
-        setHealthLatency(`${Math.max(1, Math.round(performance.now() - t0))}ms`);
-        return h;
-      }).catch(() => {
-        setHealthLatency("offline");
-        return null;
-      }),
+      api.health().catch(() => null),
       api.decisions.list().catch(() => []),
       api.settings.get().catch(() => null),
+      api.sla.summary().catch(() => null),
+      api.correlation.groups().catch(() => [] as AlertGroup[]),
     ])
-      .then(([h, d, s]) => {
+      .then(([h, d, s, sla, groups]) => {
         setHealth(h);
         setDecisions(d as Decision[]);
         setSettings(s);
-        setLastChecked(new Date());
+        setSlaSummary(sla);
+        setOpenAlertGroups(Array.isArray(groups) ? groups.filter((g) => g.status === "OPEN").length : 0);
       })
       .catch((e) => setError(String(e)))
       .finally(() => setIsRefreshing(false));
@@ -73,12 +58,15 @@ export default function OverviewPage() {
 
   useEffect(() => {
     loadAll();
-    const id = setInterval(loadAll, 30_000);
-    return () => clearInterval(id);
   }, []);
 
   const autoResolved = decisions.filter((d) => d.decision === "AUTO_RESOLVE").length;
   const escalatedCount = decisions.length - autoResolved;
+  const pendingApprovals = decisions.filter(
+    (d) =>
+      (d.decision === "ESCALATE" || d.decision === "AUTO_RESOLVE_FAILED_VERIFICATION") &&
+      (!d.humanOverrides || d.humanOverrides.length === 0)
+  ).length;
   const totalCount = decisions.length;
   const autoRate = decisions.length
     ? ((autoResolved / decisions.length) * 100).toFixed(1) + "%"
@@ -93,7 +81,7 @@ export default function OverviewPage() {
       : health.executionMode === "shadow"
         ? "SHADOW"
         : "AUTO"
-    : "OFFLINE";
+    : "LIVE";
 
   return (
       <div className="space-y-6 w-full">
@@ -111,7 +99,6 @@ export default function OverviewPage() {
           escalatedCount={escalatedCount}
           threshold={activeThreshold}
           modeLabel={modeLabel}
-          healthLatency={healthLatency}
           isLive={Boolean(health)}
           decisions={decisions}
           onRefresh={loadAll}
@@ -224,9 +211,25 @@ export default function OverviewPage() {
                   <p className="text-xs text-slate-600">Signal ingestion, multi-agent consensus, and automated execution</p>
                 </div>
               </div>
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                ACTIVE MESH
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/customer-site"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
+                >
+                  Live Customer App (MCP)
+                  <ArrowRight size={11} />
+                </Link>
+                <Link
+                  href="/workflows"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition-colors"
+                >
+                  Value Stream Map
+                  <ArrowRight size={11} />
+                </Link>
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  ACTIVE MESH
+                </span>
+              </div>
             </div>
 
             {/* Topology Pipeline Map */}
@@ -238,14 +241,22 @@ export default function OverviewPage() {
                     1. Sources
                   </div>
                   <div className="space-y-1.5">
-                    {["Jira", "Slack", "GitHub", "Sentry", "PagerDuty", "MCP"].map((src) => (
-                      <div
-                        key={src}
-                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-300 transition-colors text-xs font-mono text-slate-800 flex items-center justify-between"
+                    {[
+                      { label: "Jira", href: "/triage" },
+                      { label: "Slack", href: "/settings" },
+                      { label: "GitHub", href: "/mergegate" },
+                      { label: "Sentry", href: "/incidents" },
+                      { label: "PagerDuty", href: "/incidents" },
+                      { label: "MCP", href: "/settings" },
+                    ].map((src) => (
+                      <Link
+                        key={src.label}
+                        href={src.href}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-700 transition-colors text-xs font-mono text-slate-800 flex items-center justify-between"
                       >
-                        <span>{src}</span>
+                        <span>{src.label}</span>
                         <span className="size-1.5 rounded-full bg-blue-600" />
-                      </div>
+                      </Link>
                     ))}
                   </div>
                 </div>
@@ -256,23 +267,23 @@ export default function OverviewPage() {
                     2. Multi-Agent
                   </div>
                   <div className="space-y-1.5">
-                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs font-mono space-y-1">
+                    <Link href="/triage" className="block p-2.5 rounded-lg bg-white border border-slate-200 hover:border-blue-400 transition-colors text-xs font-mono space-y-1">
                       <div className="flex justify-between text-slate-900 font-semibold">
                         <span>Gemini Flash</span>
                         <span className="text-blue-600">LLM-1</span>
                       </div>
                       <p className="text-[10px] text-slate-600">Root-cause inference</p>
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs font-mono space-y-1">
+                    </Link>
+                    <Link href="/triage" className="block p-2.5 rounded-lg bg-white border border-slate-200 hover:border-blue-400 transition-colors text-xs font-mono space-y-1">
                       <div className="flex justify-between text-slate-900 font-semibold">
                         <span>Groq Llama-3</span>
                         <span className="text-blue-600">LLM-2</span>
                       </div>
                       <p className="text-[10px] text-slate-600">Consensus validation</p>
-                    </div>
-                    <div className="p-2 rounded-lg bg-slate-100 border border-slate-200 text-[10px] font-mono text-slate-600 text-center font-medium">
+                    </Link>
+                    <Link href="/ccep" className="block p-2 rounded-lg bg-slate-100 border border-slate-200 hover:border-blue-400 transition-colors text-[10px] font-mono text-slate-600 text-center font-medium">
                       Cosine Similarity Gate
-                    </div>
+                    </Link>
                   </div>
                 </div>
 
@@ -282,17 +293,17 @@ export default function OverviewPage() {
                     3. CCEP Engine
                   </div>
                   <div className="space-y-1.5">
-                    <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-mono">
+                    <Link href="/ccep" className="block p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 hover:border-emerald-400 transition-colors text-xs font-mono">
                       <span className="text-emerald-800 font-semibold block">Score &lt; θ ({activeThreshold.toFixed(2)})</span>
-                      <span className="text-[10px] text-emerald-700">→ AUTO_RESOLVE</span>
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-mono">
+                      <span className="text-[10px] text-emerald-700">→ AUTO_RESOLVE only after verified action</span>
+                    </Link>
+                    <Link href="/approvals" className="block p-2.5 rounded-lg bg-rose-50 border border-rose-200 hover:border-rose-400 transition-colors text-xs font-mono">
                       <span className="text-rose-800 font-semibold block">Score ≥ θ ({activeThreshold.toFixed(2)})</span>
                       <span className="text-[10px] text-rose-700">→ ESCALATE to human</span>
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-mono text-amber-800 text-center font-medium">
+                    </Link>
+                    <Link href="/settings" className="block p-2.5 rounded-lg bg-amber-50 border border-amber-200 hover:border-amber-400 transition-colors text-[10px] font-mono text-amber-800 text-center font-medium">
                       Mode: {health?.executionMode === "shadow" ? "SHADOW (dry-run)" : modeLabel}
-                    </div>
+                    </Link>
                   </div>
                 </div>
 
@@ -303,16 +314,20 @@ export default function OverviewPage() {
                   </div>
                   <div className="space-y-1.5">
                     {[
-                      "Jira comment",
-                      "Slack post",
-                      "Retry CI",
-                      "Retry build",
-                      "Squash-merge",
-                      "Host diagnostics / DNS flush",
+                      { label: "Jira comment", href: "/triage" },
+                      { label: "Slack post", href: "/incidents" },
+                      { label: "Retry CI", href: "/ci" },
+                      { label: "Retry build", href: "/build-deploy" },
+                      { label: "Squash-merge", href: "/mergegate" },
+                      { label: "Host diagnostics / DNS flush", href: "/triage" },
                     ].map((action) => (
-                      <div key={action} className="p-1.5 px-2.5 rounded-lg bg-white border border-slate-200 text-[11px] font-mono text-slate-800 font-medium">
-                        {action}
-                      </div>
+                      <Link
+                        key={action.label}
+                        href={action.href}
+                        className="block p-1.5 px-2.5 rounded-lg bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-700 transition-colors text-[11px] font-mono text-slate-800 font-medium"
+                      >
+                        {action.label}
+                      </Link>
                     ))}
                   </div>
                 </div>
@@ -344,70 +359,110 @@ export default function OverviewPage() {
                   </Link>
                 </div>
               ) : (
-                decisions.slice(0, 6).map((d) => (
-                  <div
-                    key={d.id}
-                    className="p-3 rounded-lg bg-white border border-slate-200 space-y-1"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-mono text-slate-600">{timeAgo(d.createdAt)} #{d.id.slice(0, 5)}</span>
-                      <Badge
-                        variant={
-                          d.decision === "AUTO_RESOLVE"
-                            ? "success"
-                            : d.decision === "AUTO_RESOLVE_FAILED_VERIFICATION"
-                              ? "destructive"
-                              : d.decision === "ESCALATE"
-                                ? "warning"
-                                : "outline"
-                        }
-                      >
-                        {d.decision}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-slate-900 font-mono font-medium truncate">{d.ticket?.title || d.id}</p>
-                    <p className="text-[10px] text-slate-600 font-mono tabular-nums">CCEP Score: {d.ccepScore.toFixed(3)}</p>
-                  </div>
-                ))
+                decisions.slice(0, 6).map((d) => {
+                  const ctx = (d.pipelineRun?.context ?? {}) as Record<string, unknown>;
+                  const runRoute =
+                    d.pipelineRun?.type === "INCIDENT_RESPONSE"
+                      ? "/incidents"
+                      : d.pipelineRun?.type === "CI_TRIAGE"
+                        ? "/ci"
+                        : d.pipelineRun?.type === "BUILD_DEPLOY"
+                          ? "/build-deploy"
+                          : d.pipelineRun?.type === "MERGEGATE"
+                            ? "/mergegate"
+                            : "/triage";
+                  const href = d.pipelineRunId ? `${runRoute}?runId=${encodeURIComponent(d.pipelineRunId)}` : "/ccep";
+                  const displayTitle = d.ticket?.title || (typeof ctx.ticketTitle === "string" && ctx.ticketTitle) || d.id;
+                  return (
+                    <Link
+                      key={d.id}
+                      href={href}
+                      className="block p-3 rounded-lg bg-white border border-slate-200 hover:border-blue-400 transition-colors space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-mono text-slate-600">{timeAgo(d.createdAt)} #{d.id.slice(0, 5)}</span>
+                        <Badge
+                          variant={
+                            d.decision === "AUTO_RESOLVE"
+                              ? "success"
+                              : d.decision === "AUTO_RESOLVE_FAILED_VERIFICATION"
+                                ? "destructive"
+                                : d.decision === "ESCALATE"
+                                  ? "warning"
+                                  : "outline"
+                          }
+                        >
+                          {d.decision}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-slate-900 font-mono font-medium truncate">{displayTitle}</p>
+                      <p className="text-[10px] text-slate-600 font-mono tabular-nums">CCEP Score: {d.ccepScore.toFixed(3)}</p>
+                    </Link>
+                  );
+                })
               )}
             </div>
           </div>
         </div>
 
-        {/* Bottom Section: System Health + CCEP Weights */}
+        {/* Bottom Section: Operational Action Queue + CCEP Weights */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* System Infrastructure */}
+          {/* Operational Action Queue */}
           <div className="light-card rounded-xl p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Server size={16} className="text-slate-700" />
-                <h3 className="text-base font-semibold text-slate-900">System Infrastructure Mesh</h3>
+                <ClipboardList size={16} className="text-slate-700" />
+                <h3 className="text-base font-semibold text-slate-900">Operational Attention Queue</h3>
               </div>
-              <span className="text-xs text-slate-600 font-mono">
-                {lastChecked ? `Checked ${lastChecked.toLocaleTimeString()}` : "Checking..."}
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-100 text-slate-700 border border-slate-200 font-semibold">
+                MODE: {modeLabel}
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[
-                { label: "Backend API (Express)", status: health ? "UP" : "DOWN", icon: Server },
-                { label: "PostgreSQL Database",  status: health?.db ? "UP" : "DOWN", icon: Database },
-                { label: "Knowledge Base Store", status: health?.kb === "chroma" ? "CHROMA" : health?.kb === "fallback" ? "FALLBACK" : "DOWN", icon: Zap },
-                { label: "Execution / LLM Mode", status: health ? (health.mockMode ? "MOCK" : health.executionMode === "shadow" ? "SHADOW" : "AUTO") : "DOWN", icon: Bot },
-              ].map((svc) => (
-                <div
-                  key={svc.label}
-                  className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
+                {
+                  href: "/approvals",
+                  label: "Pending Approvals",
+                  value: `${pendingApprovals} waiting`,
+                  highlight: pendingApprovals > 0 ? "text-amber-700 bg-amber-50 border-amber-200" : "text-emerald-700 bg-emerald-50 border-emerald-200",
+                  icon: ClipboardList,
+                },
+                {
+                  href: "/sla",
+                  label: "SLA At-Risk / Breached",
+                  value: slaSummary ? `${(slaSummary.AT_RISK ?? 0) + (slaSummary.BREACHED ?? 0)} flagged` : "0 flagged",
+                  highlight: slaSummary && (slaSummary.BREACHED ?? 0) > 0 ? "text-rose-700 bg-rose-50 border-rose-200" : "text-slate-700 bg-white border-slate-200",
+                  icon: Clock,
+                },
+                {
+                  href: "/correlation",
+                  label: "Open Alert Clusters",
+                  value: `${openAlertGroups} open`,
+                  highlight: openAlertGroups > 0 ? "text-blue-700 bg-blue-50 border-blue-200" : "text-slate-700 bg-white border-slate-200",
+                  icon: Link2,
+                },
+                {
+                  href: "/settings",
+                  label: "Execution Policy",
+                  value: health ? (health.mockMode ? "MOCK" : health.executionMode === "shadow" ? "SHADOW" : "AUTO") : "CONFIGURE",
+                  highlight: "text-slate-800 bg-white border-slate-200",
+                  icon: SettingsIcon,
+                },
+              ].map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 hover:border-slate-300 hover:bg-white transition-colors flex items-center justify-between gap-2 group"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <svc.icon size={15} className="text-slate-600 shrink-0" />
-                    <span className="text-xs font-semibold text-slate-800 truncate">{svc.label}</span>
+                    <item.icon size={15} className="text-slate-600 shrink-0 group-hover:text-slate-900" />
+                    <span className="text-xs font-semibold text-slate-800 truncate">{item.label}</span>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <ServiceDot status={svc.status} />
-                    <span className="text-[10px] font-mono text-slate-700 font-bold">{svc.status}</span>
-                  </div>
-                </div>
+                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded border font-bold shrink-0 ${item.highlight}`}>
+                    {item.value}
+                  </span>
+                </Link>
               ))}
             </div>
           </div>

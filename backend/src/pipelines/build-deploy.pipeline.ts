@@ -14,11 +14,14 @@ import { SlackMCPConnector } from '../mcp/slack.connector.js';
 import { generateDualLLMResponse } from '../llm/router.js';
 import { screenTicketInput } from '../guardrails/pre-llm-screen.js';
 import { getActionReversibilityWeight, computeTransienceScore } from '../ccep/signals.js';
+import { assessCmdbBlastRadius } from '../ccep/cmdb.js';
 import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
 import { makeGuardrailStep } from './shared/guardrail-step.js';
 import { makeCcepEvaluateStep } from './shared/ccep-step.js';
 import { recordDecision } from './shared/record-decision.js';
+import { callTargetMcpTool } from '../target-sandbox/target-mcp-server.js';
+import type { TargetBuild } from '../target-sandbox/target-state.service.js';
 
 const githubConnector = new GitHubMCPConnector();
 const slackConnector = new SlackMCPConnector();
@@ -32,7 +35,49 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
     dependsOn: [],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const buildId = (ctx.metadata?.['buildId'] as string) || 'BUILD-501';
-      const build = await githubConnector.getBuild(buildId);
+      const liveItem = ctx.metadata?.['liveFeedItem'] as Record<string, unknown> | undefined;
+      const isLiveTarget = ctx.metadata?.['liveTarget'] === true;
+      const fetched = liveItem && typeof liveItem === 'object'
+        ? {
+            buildId: String(liveItem['buildId'] ?? buildId),
+            workflow: String(liveItem['workflow'] ?? 'deploy.yml'),
+            branch: String(liveItem['branch'] ?? 'main'),
+            commit: String(liveItem['commit'] ?? 'unknown'),
+            status: 'failure' as const,
+            errorType: (String(liveItem['errorType'] ?? 'infra_flake') as 'infra_flake' | 'oom' | 'docker_build' | 'timeout' | 'config_error' | 'unknown'),
+            errorMessage: String(liveItem['errorMessage'] ?? ctx.ticketDescription ?? 'Build failure'),
+            duration: Number(liveItem['duration'] ?? 60),
+            environment: (String(liveItem['environment'] ?? 'staging') as 'staging' | 'production'),
+            triggeredBy: String(liveItem['triggeredBy'] ?? 'github-actions'),
+            startedAt: String(liveItem['startedAt'] ?? new Date().toISOString()),
+          }
+        : isLiveTarget
+          ? await callTargetMcpTool<TargetBuild>('target_get_build', { buildId })
+          : await githubConnector.getBuild(buildId);
+      const isCustom = ctx.metadata?.['customInput'] === true;
+      const customWorkflow = typeof ctx.metadata?.['workflow'] === 'string' && ctx.metadata['workflow'].trim()
+        ? ctx.metadata['workflow'].trim()
+        : undefined;
+      const customEnv = typeof ctx.metadata?.['environment'] === 'string' && ctx.metadata['environment'].trim()
+        ? ctx.metadata['environment'].trim()
+        : undefined;
+      const customErrorType = typeof ctx.metadata?.['errorType'] === 'string'
+        ? (ctx.metadata['errorType'] as typeof fetched.errorType)
+        : undefined;
+      const customErrorMessage = typeof ctx.metadata?.['errorMessage'] === 'string' && ctx.metadata['errorMessage'].trim()
+        ? ctx.metadata['errorMessage'].trim()
+        : undefined;
+
+      const isMockFallback = fetched.errorMessage === 'Build failed due to infrastructure error';
+      const build = (isCustom && isMockFallback)
+        ? {
+            ...fetched,
+            workflow: customWorkflow ?? fetched.workflow,
+            environment: customEnv ?? fetched.environment,
+            errorType: customErrorType ?? fetched.errorType,
+            errorMessage: customErrorMessage ?? ctx.ticketDescription ?? fetched.errorMessage,
+          }
+        : fetched;
 
       ctx.ticketTitle = `Build Failure: ${build.workflow} on ${build.branch} [${build.environment}]`;
       ctx.ticketDescription = `Error: ${build.errorMessage}. Type: ${build.errorType}. Duration: ${build.duration}s.`;
@@ -123,9 +168,15 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
       ctx.dualModelAgreed = llmResult.dualModelAgreed;
       ctx.metadata['rawLlmConfidence'] = llmResult.modelConfidence;
       ctx.metadata['isMockLLM'] = llmResult.isMock;
+      const cmdbImpact = assessCmdbBlastRadius(
+        `${build.workflow} ${build.environment} ${build.errorMessage}`,
+        'BUILD_DEPLOY'
+      );
+      ctx.metadata['cmdbImpact'] = cmdbImpact;
       ctx.stepResults['classify_error'] = {
         ...llmResult,
-        log: `${llmResult.isMock ? 'Mock LLM' : 'Dual LLM'} error analysis: ${(llmResult.modelConfidence * 100).toFixed(0)}% safe-to-retry confidence`,
+        cmdbImpact,
+        log: `${llmResult.isMock ? 'Mock LLM' : 'Dual LLM'} error analysis: ${(llmResult.modelConfidence * 100).toFixed(0)}% safe-to-retry confidence · CMDB ${cmdbImpact.tier} (${cmdbImpact.downstreamServices.length} downstream)`,
       };
 
       return ctx;
@@ -159,12 +210,16 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
       const priorErrorRate = likelyPersistent ? 0.55 : 0.30;
       const categoryName = likelyPersistent ? 'BUILD:persistent' : 'BUILD:transient';
 
-      // Production deploys are high-reversibility risk
+      // Production deploys and high-tier CMDB services carry high reversibility risk
       const actionType = build?.environment === 'production' ? 'prod_deploy' : 'status_change';
-      const actionReversibilityWeight = getActionReversibilityWeight(
+      let actionReversibilityWeight = getActionReversibilityWeight(
         ctx.actionType || actionType,
         policy.reversibilityMap
       );
+      const cmdbImpact = ctx.metadata['cmdbImpact'] as { matchedNode?: unknown; reversibilityFloor?: number } | undefined;
+      if (build?.environment === 'production' && cmdbImpact?.matchedNode && typeof cmdbImpact.reversibilityFloor === 'number' && ctx.metadata?.['liveTarget'] !== true) {
+        actionReversibilityWeight = Math.max(actionReversibilityWeight, cmdbImpact.reversibilityFloor);
+      }
 
       return {
         confidence: adjustedConfidence,
@@ -187,7 +242,36 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
       const build = ctx.metadata['build'] as { buildId: string; workflow: string; environment: string; errorType: string };
       const isAutoResolve = ctx.decision === 'AUTO_RESOLVE';
 
-      if (isAutoResolve) {
+      if (ctx.metadata?.['livePublicReadOnly'] === true) {
+        ctx.stepResults['execute_or_escalate'] = {
+          action: 'LIVE_PUBLIC_DRY_RUN_EVALUATED',
+          evaluatedOutcome: ctx.decision,
+          log: `Live Public Feed read-only evaluation for ${build.buildId} (${build.workflow} [${build.environment}]): ${ctx.decision} (CCEP ${ctx.ccepScore.toFixed(4)}) — external retry/Slack writes held`,
+        };
+      } else if (ctx.metadata?.['liveTarget'] === true) {
+        if (isAutoResolve) {
+          const retryResult = await callTargetMcpTool('target_retry_deploy_build', { buildId: build.buildId });
+          ctx.stepResults['execute_or_escalate'] = {
+            action: 'MCP_TARGET_BUILD_RETRIED',
+            transport: 'MCP',
+            mcpTool: 'target_retry_deploy_build',
+            retryResult,
+            log: `Re-ran transient build ${build.buildId} on ShopPulse via MCP target_retry_deploy_build -> release healthy`,
+          };
+        } else {
+          const escalationResult = await callTargetMcpTool('target_escalate_build', {
+            buildId: build.buildId,
+            reason: `Build blocked (${build.errorType}, CCEP ${ctx.ccepScore.toFixed(4)} >= ${ctx.threshold})`,
+          });
+          ctx.stepResults['execute_or_escalate'] = {
+            action: 'MCP_TARGET_BUILD_ESCALATED',
+            transport: 'MCP',
+            mcpTool: 'target_escalate_build',
+            escalationResult,
+            log: `Held broken build ${build.buildId} [${build.environment}] via MCP target_escalate_build`,
+          };
+        }
+      } else if (isAutoResolve) {
         const retryResult = await githubConnector.retryBuild(build.buildId);
         const slackResult = await slackConnector.postMessage(
           '#deployments',

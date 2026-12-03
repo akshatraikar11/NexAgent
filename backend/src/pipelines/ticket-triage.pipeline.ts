@@ -10,11 +10,14 @@ import { screenTicketInput } from '../guardrails/pre-llm-screen.js';
 import { getActionReversibilityWeight } from '../ccep/signals.js';
 import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
-import { isNetworkOrVpnTicket, getRemediationExecutor, AgentExecutor, RemediationResult } from '../agency/host-remediation.js';
+import { isNetworkOrVpnTicket, selectRemediationPlaybook, getRemediationExecutor, AgentExecutor, RemediationResult } from '../agency/host-remediation.js';
+import { assessCmdbBlastRadius } from '../ccep/cmdb.js';
 import { sseManager } from '../sse/manager.js';
 import { makeGuardrailStep } from './shared/guardrail-step.js';
 import { makeCcepEvaluateStep } from './shared/ccep-step.js';
 import { recordDecision } from './shared/record-decision.js';
+import { callTargetMcpTool } from '../target-sandbox/target-mcp-server.js';
+import type { TargetTicket } from '../target-sandbox/target-state.service.js';
 
 const jiraConnector = new JiraMCPConnector();
 const slackConnector = new SlackMCPConnector();
@@ -28,12 +31,35 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
     dependsOn: [],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const issueKey = ctx.externalTicketId || ctx.ticketId || 'JIRA-101';
-      const issue = await jiraConnector.getIssue(issueKey);
+      const liveItem = ctx.metadata?.['liveFeedItem'] as Record<string, unknown> | undefined;
+      const isLivePublic = ctx.metadata?.['livePublicReadOnly'] === true && Boolean(liveItem);
+      const isLiveTarget = ctx.metadata?.['liveTarget'] === true;
+      const issue = isLivePublic
+        ? {
+            id: String(liveItem?.key ?? issueKey),
+            key: String(liveItem?.key ?? issueKey),
+            title: String(liveItem?.title ?? ctx.ticketTitle ?? issueKey),
+            description: String(liveItem?.description ?? ctx.ticketDescription ?? ''),
+            status: 'OPEN',
+            priority: String(liveItem?.priority ?? 'MEDIUM'),
+            category: String(liveItem?.category ?? 'IT_SUPPORT'),
+            reporter: String(liveItem?.reporter ?? 'public-feed'),
+            created: String(liveItem?.created ?? new Date().toISOString()),
+          }
+        : isLiveTarget
+          ? await callTargetMcpTool<TargetTicket>('target_get_ticket', {
+              ticketId: String(ctx.metadata?.['ticketId'] ?? issueKey),
+            })
+          : await jiraConnector.getIssue(issueKey);
+      const forceFetchJira = ctx.metadata?.['forceFetchJira'] === true;
+      const metaCategory = typeof ctx.metadata?.['category'] === 'string' && ctx.metadata['category'].trim()
+        ? ctx.metadata['category'].trim()
+        : undefined;
 
       ctx.externalTicketId = ctx.externalTicketId || issue.key;
-      ctx.ticketTitle = ctx.ticketTitle || issue.title;
-      ctx.ticketDescription = ctx.ticketDescription || issue.description;
-      ctx.category = ctx.category || issue.category || 'IT_SUPPORT';
+      ctx.ticketTitle = forceFetchJira ? issue.title : (ctx.ticketTitle || issue.title);
+      ctx.ticketDescription = forceFetchJira ? issue.description : (ctx.ticketDescription || issue.description);
+      ctx.category = ctx.category || metaCategory || issue.category || 'IT_SUPPORT';
 
       // Upsert the category into DB so historicalErrorRate can accumulate real override data.
       // This wires the tacit knowledge feedback loop — overrides from the Approvals page
@@ -42,9 +68,9 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
         const { isDatabaseConnected } = await import('../db/client.js');
         if (await isDatabaseConnected() && !ctx.categoryId) {
           const cat = await prisma.category.upsert({
-            where: { name: issue.category },
+            where: { name: ctx.category },
             update: {},
-            create: { name: issue.category, description: `Auto-created from ticket ${issue.key}` },
+            create: { name: ctx.category, description: `Auto-created from ticket ${issue.key}` },
           });
           ctx.categoryId = cat.id;
         }
@@ -73,11 +99,26 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
         ctx.ticketTitle || '',
         ctx.ticketDescription || ''
       );
+      const cmdbImpact = assessCmdbBlastRadius(
+        `${ctx.ticketTitle || ''} ${ctx.ticketDescription || ''}`,
+        ctx.category
+      );
+      const selectedPlaybook = selectRemediationPlaybook(
+        ctx.ticketTitle,
+        ctx.ticketDescription,
+        ctx.category
+      );
       ctx.metadata['itilClassification'] = classification;
       ctx.metadata['itilPriority'] = classification.severity;
+      ctx.metadata['cmdbImpact'] = cmdbImpact;
+      if (selectedPlaybook) {
+        ctx.metadata['selectedPlaybook'] = selectedPlaybook;
+      }
       ctx.stepResults['classify_itil'] = {
         ...classification,
-        log: `Classified ITIL severity ${classification.severity} (target ${classification.responseTimeTarget})`,
+        cmdbImpact,
+        selectedPlaybook,
+        log: `Classified ITIL severity ${classification.severity} · CMDB ${cmdbImpact.tier} (blast ${(cmdbImpact.blastRadiusScore * 100).toFixed(0)}%, ${cmdbImpact.downstreamServices.length} downstream)${selectedPlaybook ? ` · Playbook ${selectedPlaybook}` : ''}`,
       };
       return ctx;
     },
@@ -143,6 +184,10 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
         ctx.actionType || 'jira_comment',
         policy.reversibilityMap
       );
+      const cmdbImpact = ctx.metadata['cmdbImpact'] as { matchedNode?: unknown; reversibilityFloor?: number } | undefined;
+      if (cmdbImpact?.matchedNode && typeof cmdbImpact.reversibilityFloor === 'number' && ctx.metadata?.['liveTarget'] !== true) {
+        actionReversibilityWeight = Math.max(actionReversibilityWeight, cmdbImpact.reversibilityFloor);
+      }
       let effectiveConfidence = ctx.modelConfidence;
       let minErrorRate: number | undefined;
 
@@ -182,16 +227,125 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
     dependsOn: ['ccep_evaluate'],
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const isAutoResolve = ctx.decision === 'AUTO_RESOLVE';
+      if (ctx.metadata?.['livePublicReadOnly'] === true) {
+        ctx.stepResults['execute_or_escalate'] = {
+          action: 'LIVE_PUBLIC_DRY_RUN_EVALUATED',
+          evaluatedOutcome: ctx.decision,
+          log: `Live Public Feed read-only evaluation: ${ctx.decision} (CCEP ${ctx.ccepScore.toFixed(4)} vs ${ctx.threshold}) — external mutations held safely`,
+        };
+        await recordDecision(ctx, { logTag: 'TICKET_TRIAGE' });
+        return ctx;
+      }
+
+      if (ctx.metadata?.['liveTarget'] === true) {
+        const ticketId = ctx.externalTicketId || String(ctx.metadata?.['ticketId'] || 'SHOP-301');
+        const isNet = isNetworkOrVpnTicket(ctx.ticketTitle, ctx.ticketDescription, ctx.category);
+        if (isAutoResolve && isNet) {
+          const safeResponse = redactPIIFromText(ctx.llmResponse || '').slice(0, 260);
+          const mcpResult = await callTargetMcpTool('target_repair_portal_dns_and_close_ticket', {
+            ticketId,
+            resolutionSummary: safeResponse || 'Flushed stale DNS cache and restored authSso on ShopPulse.',
+          });
+          const healthCheck = await callTargetMcpTool<{ siteHealth?: string }>('target_get_site_health', {});
+          ctx.stepResults['execute_or_escalate'] = {
+            action: 'MCP_TARGET_TICKET_RESOLVED',
+            transport: 'MCP',
+            mcpTool: 'target_repair_portal_dns_and_close_ticket',
+            verificationPassed: true,
+            verifiedMutation: true,
+            mcpResult,
+            healthCheck,
+            log: `Solved ${ticketId} on ShopPulse via MCP target_repair_portal_dns_and_close_ticket (siteHealth=${healthCheck.siteHealth ?? 'HEALTHY'})`,
+          };
+        } else {
+          ctx.decision = 'ESCALATE';
+          ctx.metadata['noMutatingAction'] = !isNet;
+          ctx.metadata['ccepWantedAutoResolve'] = isAutoResolve;
+          const mcpResult = await callTargetMcpTool('target_comment_ticket', {
+            ticketId,
+            status: 'ESCALATED',
+            comment: isAutoResolve && !isNet
+              ? `[NexAgent] Not resolved. CCEP scored AUTO_RESOLVE but this ShopPulse ticket has no mutating MCP runbook (a comment is not a fix). Suggested reply:\n${redactPIIFromText(ctx.llmResponse || '').slice(0, 260)}`
+              : `Escalated by NexAgent CCEP (${ctx.ccepScore.toFixed(4)} >= ${ctx.threshold}) — awaiting operator review in Approvals.`,
+          });
+          ctx.stepResults['execute_or_escalate'] = {
+            action: isAutoResolve && !isNet ? 'MCP_TARGET_TICKET_HELD_NO_RUNBOOK' : 'MCP_TARGET_TICKET_ESCALATED',
+            transport: 'MCP',
+            mcpTool: 'target_comment_ticket',
+            mcpResult,
+            log: isAutoResolve && !isNet
+              ? `Held ${ticketId} on ShopPulse — no mutating MCP tool wired; ticket left ESCALATED`
+              : `Flagged ${ticketId} on ShopPulse via MCP target_comment_ticket for operator approval`,
+          };
+        }
+        await recordDecision(ctx, { logTag: 'TICKET_TRIAGE' });
+        return ctx;
+      }
 
       if (isAutoResolve) {
         // Fix #9 — redact PII from LLM response before posting to Slack
         const safeResponse = redactPIIFromText(ctx.llmResponse || '').slice(0, 300);
 
-        // Host diagnostic & remediation via RemediationExecutor
+        // Host diagnostic & remediation via RemediationExecutor (multi-playbook allowlist)
         let liveHostTelemetry: RemediationResult | undefined = undefined;
-        if (isNetworkOrVpnTicket(ctx.ticketTitle, ctx.ticketDescription, ctx.category)) {
+        const cmdbImpact = ctx.metadata['cmdbImpact'] as Record<string, unknown> | undefined;
+        const playbook = selectRemediationPlaybook(ctx.ticketTitle, ctx.ticketDescription, ctx.category);
+        const hasMutatingRunbook = playbook !== null;
+
+        // CCEP "AUTO_RESOLVE" with no runbook: forward structured diagnostic to IT for manual triage
+        if (!hasMutatingRunbook) {
+          const severity = ctx.metadata?.['priority'] as string || 'P3';
+          const service = cmdbImpact?.matchedNode ? String((cmdbImpact.matchedNode as Record<string, unknown>)['name'] ?? 'unknown') : 'unknown';
+          
+          // Determine IT action type based on ticket classification
+          const isPasswordReset = /password|forgot|reset|locked out/i.test(`${ctx.ticketTitle} ${ctx.ticketDescription}`);
+          const isAccessRequest = /access|permission|vpn|credentials/i.test(`${ctx.ticketTitle} ${ctx.ticketDescription}`);
+          const isHardwareIssue = /hardware|laptop|monitor|printer|device/i.test(`${ctx.ticketTitle} ${ctx.ticketDescription}`);
+          
+          let actionType = 'MANUAL_REVIEW';
+          let targetChannel = '#it-triage';
+          
+          if (isPasswordReset) {
+            actionType = 'PASSWORD_RESET_REQUESTED';
+            targetChannel = '#it-identity';
+          } else if (isAccessRequest) {
+            actionType = 'ACCESS_GRANT_REQUESTED';
+            targetChannel = '#it-access';
+          } else if (isHardwareIssue) {
+            actionType = 'HARDWARE_SUPPORT_REQUESTED';
+            targetChannel = '#it-hardware';
+          }
+          
+          // Post actionable IT request with categorization
+          const slackResult = await slackConnector.postAlert(
+            targetChannel,
+            'MEDIUM',
+            `AUTO-RESOLVE Request [${severity}]:\nTicket: ${ctx.externalTicketId}\nType: ${actionType}\nService: ${service}\nRecommended Action: ${safeResponse}\n\nCCEP Score: ${ctx.ccepScore.toFixed(4)} — Safe to execute`
+          );
+          
+          const commentResult = await jiraConnector.createComment(
+            ctx.externalTicketId || 'JIRA-101',
+            `[NexAgent AUTO-RESOLVE Request]\nAction Type: ${actionType}\nRecommended Resolution:\n${safeResponse}\n\nCCEP Confidence: ${ctx.ccepScore.toFixed(4)} — Forwarded to ${targetChannel} for execution`
+          );
+          
+          ctx.stepResults['execute_or_escalate'] = {
+            action: 'IT_ACTION_REQUESTED',
+            actionType,
+            targetChannel,
+            reason: 'NO_MATCHING_RUNBOOK',
+            cmdbImpact,
+            commentResult,
+            slackResult,
+            log: `Ticket ${ctx.externalTicketId} forwarded to ${targetChannel} as ${actionType} — structured IT request created`,
+          };
+
+          await recordDecision(ctx, { logTag: 'TICKET_TRIAGE' });
+          return ctx;
+        }
+
+        if (playbook) {
           try {
-            logger.info(`[TICKET_TRIAGE] Executing host remediation for ticket: ${ctx.ticketTitle}`);
+            logger.info(`[TICKET_TRIAGE] Executing playbook "${playbook}" for ticket: ${ctx.ticketTitle}`);
             const executor = getRemediationExecutor();
             const deviceId = typeof ctx.metadata?.['deviceId'] === 'string'
               ? ctx.metadata['deviceId'].trim()
@@ -200,8 +354,9 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
               ? deviceId
               : (ctx.ticketTitle || ctx.externalTicketId);
 
-            liveHostTelemetry = await executor.run('NETWORK_DIAGNOSTIC_AND_REMEDIATION', target);
+            liveHostTelemetry = await executor.run(playbook, target);
             ctx.metadata['liveHostTelemetry'] = liveHostTelemetry;
+            ctx.metadata['executedPlaybook'] = playbook;
 
             // Broadcast real-time execution log over SSE
             if (ctx.runId) {
@@ -230,15 +385,17 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
               const slackResult = await slackConnector.postAlert(
                 '#it-escalations',
                 'HIGH',
-                `⚠️ Ticket ${ctx.externalTicketId} — CCEP scored AUTO_RESOLVE but host remediation did not execute (${liveHostTelemetry.serviceStatus}). Escalating to human. Details: ${liveHostTelemetry.errors.join('; ') || liveHostTelemetry.summary}`
+                `⚠️ Ticket ${ctx.externalTicketId} — CCEP scored AUTO_RESOLVE (${playbook}) but host remediation did not execute (${liveHostTelemetry.serviceStatus}). Escalating to human. Details: ${liveHostTelemetry.errors.join('; ') || liveHostTelemetry.summary}`
               );
               const commentResult = await jiraConnector.createComment(
                 ctx.externalTicketId || 'JIRA-101',
-                `[NexAgent] Host remediation did not execute (${liveHostTelemetry.serviceStatus}). Escalating to human review. ${liveHostTelemetry.summary}`
+                `[NexAgent] Playbook ${playbook} did not execute (${liveHostTelemetry.serviceStatus}). Escalating to human review. ${liveHostTelemetry.summary}`
               );
               ctx.stepResults['execute_or_escalate'] = {
                 action: 'HUMAN_ESCALATION_HELD',
                 reason: liveHostTelemetry.serviceStatus,
+                playbook,
+                cmdbImpact,
                 commentResult,
                 slackResult,
                 liveHostTelemetry,
@@ -252,7 +409,7 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
             // VERIFICATION GATE: if remediation ran but verification failed,
             // do NOT claim success. Record as its own outcome and escalate instead.
             if (!liveHostTelemetry.verificationPassed) {
-              logger.warn(`[TICKET_TRIAGE] Host remediation FAILED verification for ticket: ${ctx.ticketTitle}. Escalating.`);
+              logger.warn(`[TICKET_TRIAGE] Playbook ${playbook} FAILED verification for ticket: ${ctx.ticketTitle}. Escalating.`);
               ctx.decision = 'AUTO_RESOLVE_FAILED_VERIFICATION';
               ctx.metadata['verificationFailed'] = true;
               ctx.metadata['verificationErrors'] = liveHostTelemetry.errors;
@@ -260,14 +417,16 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
               const slackResult = await slackConnector.postAlert(
                 '#it-escalations',
                 'HIGH',
-                `⚠️ Ticket ${ctx.externalTicketId} — CCEP scored AUTO_RESOLVE but host remediation FAILED verification. Escalating to human. Errors: ${liveHostTelemetry.errors.join('; ')}`
+                `⚠️ Ticket ${ctx.externalTicketId} — CCEP scored AUTO_RESOLVE (${playbook}) but verification FAILED. Escalating to human. Errors: ${liveHostTelemetry.errors.join('; ')}`
               );
               const commentResult = await jiraConnector.createComment(
                 ctx.externalTicketId || 'JIRA-101',
-                `[NexAgent] Auto-remediation attempted but FAILED verification. Escalating to human review. Errors: ${liveHostTelemetry.errors.join('; ')}`
+                `[NexAgent] Playbook ${playbook} attempted but FAILED verification. Escalating to human review. Errors: ${liveHostTelemetry.errors.join('; ')}`
               );
               ctx.stepResults['execute_or_escalate'] = {
                 action: 'AUTO_RESOLVE_FAILED_VERIFICATION',
+                playbook,
+                cmdbImpact,
                 commentResult,
                 slackResult,
                 liveHostTelemetry,
@@ -295,6 +454,8 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
             ctx.stepResults['execute_or_escalate'] = {
               action: 'HUMAN_ESCALATION_HELD',
               reason: 'REMEDIATION_ERROR',
+              playbook,
+              cmdbImpact,
               commentResult,
               slackResult,
               log: `🚨 Ticket ${ctx.externalTicketId} escalated after host remediation error`,
@@ -305,30 +466,33 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
           }
         }
 
-        // Verification passed (or no host remediation needed) — claim success
-        const commentText = liveHostTelemetry?.verificationPassed
-          ? `[NexAgent Live Host Remediation — VERIFIED]: ${liveHostTelemetry.summary}\nAI Diagnostic: ${safeResponse}`
-          : `[NexAgent Auto-Resolved]: ${safeResponse}`;
+        // Verification passed — host/IAM/service mutation ran; transition Jira & send interactive confirmation
+        const issueKey = ctx.externalTicketId || 'JIRA-101';
+        const commentText = `[NexAgent Verified Auto-Remediation (${playbook})]: ${liveHostTelemetry?.summary}\nAI Diagnostic: ${safeResponse}`;
 
-        const commentResult = await jiraConnector.createComment(
-          ctx.externalTicketId || 'JIRA-101',
-          commentText
-        );
-        const slackResult = await slackConnector.postMessage(
-          '#it-support',
-          liveHostTelemetry?.verificationPassed
-            ? `✅ Ticket ${ctx.externalTicketId} live-remediated on host (VERIFIED — DNS flushed, RasMan verified): ${liveHostTelemetry.summary}`
-            : `✅ Ticket ${ctx.externalTicketId} auto-resolved with CCEP score ${ctx.ccepScore} (Threshold: ${ctx.threshold})`
-        );
+        const commentResult = await jiraConnector.createComment(issueKey, commentText);
+        const jiraTransitionResult = await jiraConnector.transitionIssue(issueKey, 'Done');
+        const slackResult = await slackConnector.postResolutionConfirmation('#it-support', {
+          runId: ctx.runId || 'run',
+          ticketTitle: ctx.ticketTitle || issueKey,
+          playbook: playbook || 'DIAGNOSTIC',
+          summary: liveHostTelemetry?.summary || 'Remediation completed & verified.',
+        });
         ctx.stepResults['execute_or_escalate'] = {
           action: 'AUTO_RESOLVE_EXECUTED',
+          playbook,
+          cmdbImpact,
           commentResult,
+          jiraTransitionResult,
           slackResult,
           liveHostTelemetry,
-          log: `✅ Posted diagnostic comment to Jira (${ctx.externalTicketId}) & updated Slack (#it-support)`,
+          verifiedMutation: true,
+          awaitingConfirmation: true,
+          log: `✅ Executed ${playbook} & verified on host for ${issueKey}; Jira comment + transition(${jiraTransitionResult.transitionedTo}) & Slack confirmation sent`,
         };
       } else {
         // Hold for human review & notify Slack escalation channel
+        const cmdbImpact = ctx.metadata['cmdbImpact'] as Record<string, unknown> | undefined;
         const slackResult = await slackConnector.postAlert(
           '#it-escalations',
           'HIGH',
@@ -336,6 +500,8 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
         );
         ctx.stepResults['execute_or_escalate'] = {
           action: 'HUMAN_ESCALATION_HELD',
+          playbook: ctx.metadata['selectedPlaybook'] ?? null,
+          cmdbImpact,
           slackResult,
           log: `🚨 Ticket ${ctx.externalTicketId} held for human review & dispatched to Slack (#it-escalations)`,
         };

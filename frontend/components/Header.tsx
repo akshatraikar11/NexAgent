@@ -13,6 +13,8 @@ import { NEXAGENT_COMMANDS } from "@/lib/commands";
 const titles: Record<string, { title: string; sub: string }> = {
   "/":               { title: "Overview",                sub: "Autonomous incident triage & telemetry" },
   "/dashboard":      { title: "Operations Dashboard",    sub: "Real-time decisions, scores & drift metrics" },
+  "/workflows":      { title: "Value Stream Map",        sub: "Connected 5-workflow DevSecOps + ITIL benchmarks" },
+  "/customer-site":  { title: "ShopPulse Customer App",  sub: "Live target website + MCP fault injector & auto-remediation" },
   "/triage":         { title: "Ticket Triage",           sub: "ITIL-classified ticket automation" },
   "/incidents":      { title: "Incident Response",       sub: "Sentry alert → CCEP → SRE action" },
   "/ci":             { title: "CI Test Triage",          sub: "Flaky vs regression detection" },
@@ -40,8 +42,6 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
   // States
   const [unread, setUnread] = useState(0);
   const [scrolled, setScrolled] = useState(false);
-  const [latencyMs, setLatencyMs] = useState<number | null>(null);
-  const [healthMode, setHealthMode] = useState<"MOCK" | "SHADOW" | "AUTO" | "OFFLINE">("OFFLINE");
 
   // Search Palette State
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
@@ -55,26 +55,6 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
 
   const notifRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-
-  // Measure actual API latency from /health
-  const pingHealth = useCallback(async () => {
-    try {
-      const t0 = performance.now();
-      const h = await api.health();
-      const duration = Math.max(1, Math.round(performance.now() - t0));
-      setLatencyMs(duration);
-      setHealthMode(h.mockMode ? "MOCK" : h.executionMode === "shadow" ? "SHADOW" : "AUTO");
-    } catch {
-      setLatencyMs(null);
-      setHealthMode("OFFLINE");
-    }
-  }, []);
-
-  useEffect(() => {
-    pingHealth();
-    const interval = setInterval(pingHealth, 15_000);
-    return () => clearInterval(interval);
-  }, [pingHealth]);
 
   // Scroll effect
   useEffect(() => {
@@ -210,17 +190,6 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
             <Search size={14} className="text-slate-500 group-hover:text-slate-700 transition-colors shrink-0" />
             <span className="text-xs font-medium">Search workflows &amp; logs...</span>
           </button>
-
-          {/* Live API Latency Indicator */}
-          <div
-            className="hidden sm:inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-full px-2.5 h-8 cursor-default select-none whitespace-nowrap"
-            title={`Live Backend /health Latency (${healthMode})`}
-          >
-            <span className={`size-1.5 rounded-full shrink-0 ${latencyMs !== null ? "bg-emerald-600" : "bg-rose-600"}`} />
-            <span className="text-[11px] font-mono font-semibold text-emerald-800 tabular-nums">
-              {latencyMs !== null ? `${latencyMs}ms API` : "offline"}
-            </span>
-          </div>
 
           {/* Notification Bell with Interactive Dropdown */}
           {user && (

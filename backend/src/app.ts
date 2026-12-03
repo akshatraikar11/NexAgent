@@ -21,6 +21,7 @@ import { analyticsRouter } from './routes/analytics.routes.js';
 import { webhookRouter } from './routes/webhook.routes.js';
 import { agentRouter } from './routes/agent.routes.js';
 import { orgRouter } from './routes/org.routes.js';
+import { targetRouter } from './routes/target.routes.js';
 import { initLangfuseTracing } from './observability/langfuse.js';
 import { metrics, collectRuntimeMetrics } from './observability/metrics.js';
 import { config } from './config/index.js';
@@ -186,6 +187,7 @@ export function createApp(): Express {
   app.use('/webhooks', webhookLimiter, webhookRouter);
   app.use('/agent', agentRouter);
   app.use('/orgs', orgRouter);
+  app.use('/target', targetRouter);
 
   // OpenAPI spec — ADMIN-only in production, open in dev/mock mode
   app.get('/docs', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {

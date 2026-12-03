@@ -7,6 +7,7 @@ import { traceCCEPDecision, withStepSpan } from '../observability/langfuse.js';
 import { DAGPlanner } from './dag.js';
 import { getExecutionMode } from '../ccep/types.js';
 import { recordDecision } from '../pipelines/shared/record-decision.js';
+import { attachFixReport } from '../agency/fix-report.js';
 
 export interface RunPipelineOptions {
   backoffBaseMs?: number; // Base delay for exponential backoff (default: 1000ms, set smaller in tests)
@@ -112,7 +113,10 @@ async function executeStep(
           attempt,
         },
         async () => {
-          if (step.name === 'execute_or_escalate' && getExecutionMode() === 'shadow') {
+          const isLiveSandboxTarget =
+            context.metadata?.['liveTarget'] === true ||
+            context.metadata?.['executeActions'] === true;
+          if (step.name === 'execute_or_escalate' && getExecutionMode() === 'shadow' && !isLiveSandboxTarget) {
             logger.info(`[ORCHESTRATOR-SHADOW] Intercepted execute_or_escalate for runId: ${runId}; bypassing external side-effects in shadow mode.`);
             context.metadata['shadowMode'] = true;
             context.metadata['shadowOutcome'] = context.decision;
@@ -135,6 +139,10 @@ async function executeStep(
         }
       );
       stepCompleted = true;
+
+      if (step.name === 'execute_or_escalate') {
+        attachFixReport(context);
+      }
 
       if (step.name === 'ccep_evaluate' && context.ccepScore !== undefined) {
         traceCCEPDecision({

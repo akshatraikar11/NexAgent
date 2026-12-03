@@ -37,10 +37,17 @@ export interface LiveHostTelemetry {
   commandLogs: string[];
   summary: string;
   durationMs: number;
+  verificationPassed?: boolean;
+  errors?: string[];
 }
 
 export interface PipelineResult {
   runId: string;
+  pipelineType?: string;
+  ticketId?: string;
+  decisionId?: string | null;
+  hasOverride?: boolean;
+  humanConfirmed?: { resolved: boolean; note?: string; confirmedAt: string } | null;
   decision: string;
   ccepScore: number;
   threshold?: number;
@@ -187,6 +194,11 @@ export function usePipeline() {
 
     setResult((prev) => ({
       runId,
+      pipelineType: run.type ?? prev?.pipelineType,
+      ticketId: (runCtx.ticketId as string | undefined) ?? prev?.ticketId,
+      decisionId: run.decisionId ?? prev?.decisionId ?? null,
+      hasOverride: run.hasOverride ?? prev?.hasOverride ?? false,
+      humanConfirmed: run.humanConfirmed ?? prev?.humanConfirmed ?? null,
       decision: run.decision ?? prev?.decision ?? "PENDING",
       ccepScore: run.ccepScore ?? prev?.ccepScore ?? 0,
       threshold: run.threshold ?? prev?.threshold,
@@ -229,6 +241,42 @@ export function usePipeline() {
       }, POLL_INTERVAL_MS);
     },
     [hydrateFromRunDetail]
+  );
+
+  const loadRun = useCallback(
+    async (runId: string) => {
+      const runToken = ++activeRunTokenRef.current;
+      esRef.current?.close();
+      esRef.current = null;
+      if (pollRef.current) clearTimeout(pollRef.current);
+
+      setError("");
+      setSteps([]);
+      setRawLog([]);
+      setResult(null);
+      stepTimers.current = {};
+      stepDataMap.current = {};
+      runStartedAtRef.current = 0;
+
+      try {
+        const run = await api.pipelines.get(runId);
+        if (runToken !== activeRunTokenRef.current) return;
+        hydrateFromRunDetail(runId, run, runToken);
+        if (run.status === "FAILED" && run.error) {
+          setError(run.error);
+        } else if (run.status === "PENDING" || run.status === "RUNNING") {
+          setStreaming(true);
+          pollForResult(runId, runToken);
+        } else {
+          setStreaming(false);
+        }
+      } catch (err: unknown) {
+        if (runToken !== activeRunTokenRef.current) return;
+        setError(err instanceof Error ? err.message : String(err));
+        setStreaming(false);
+      }
+    },
+    [hydrateFromRunDetail, pollForResult]
   );
 
   const run = useCallback(
@@ -339,6 +387,8 @@ export function usePipeline() {
 
             setResult({
               runId,
+              pipelineType: payload.pipelineType,
+              ticketId: payload.ticketId,
               decision: payloadData?.decision ?? "AUTO_RESOLVE",
               ccepScore: payloadData?.ccepScore ?? 0,
               threshold: payloadData?.threshold,
@@ -393,5 +443,5 @@ export function usePipeline() {
     [hydrateFromRunDetail, pollForResult]
   );
 
-  return { run, stop, streaming, steps, rawLog, result, error };
+  return { run, stop, loadRun, streaming, steps, rawLog, result, error };
 }
