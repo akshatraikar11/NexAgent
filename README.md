@@ -449,3 +449,5 @@ cd backend && npm run verify
 ## License
 
 Academic project — B.E. Information Technology, Final Year Major Project.
+
+<!-- mergegate-test: 2026-12-03 14:58 -->
