@@ -9,15 +9,15 @@ import {
   BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip,
   ResponsiveContainer, CartesianGrid, Legend, Cell,
 } from "recharts";
-import { TrendingUp, Zap, Users, BookOpen, BarChart3 } from "lucide-react";
+import { TrendingUp, Zap, Users, BookOpen, BarChart3, Clock } from "lucide-react";
 
 const PIPELINE_COLORS: Record<string, string> = {
-  TICKET_TRIAGE:     "#6366f1",
-  INCIDENT_RESPONSE: "#ef4444",
-  CI_TRIAGE:         "#f59e0b",
-  BUILD_DEPLOY:      "#8b5cf6",
-  MERGEGATE:         "#10b981",
-  KB_SELF_LEARNING:  "#06b6d4",
+  TICKET_TRIAGE:     "#1a73e8",
+  INCIDENT_RESPONSE: "#dc2626",
+  CI_TRIAGE:         "#d97706",
+  BUILD_DEPLOY:      "#0f172a",
+  MERGEGATE:         "#047857",
+  KB_SELF_LEARNING:  "#0284c7",
 };
 
 const PIPELINE_LABELS: Record<string, string> = {
@@ -77,19 +77,19 @@ export default function AnalyticsPage() {
         {/* KPI strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 stagger-in">
           {[
-            { label: "Total Decisions", value: summary?.totals.decisions ?? "—", icon: <TrendingUp size={18} />, color: "text-primary", bg: "bg-primary/10" },
-            { label: "Overall Auto-Resolve", value: summary ? `${(summary.totals.overallAutoResolveRate * 100).toFixed(1)}%` : "—", icon: <Zap size={18} />, color: "text-emerald-600", bg: "bg-emerald-50" },
-            { label: "Human Overrides", value: summary?.totals.humanOverrides ?? "—", icon: <Users size={18} />, color: "text-amber-600", bg: "bg-amber-50" },
-            { label: "Active KB Entries", value: summary?.totals.activeKBEntries ?? "—", icon: <BookOpen size={18} />, color: "text-violet-600", bg: "bg-violet-50" },
+            { label: "Total Decisions", value: summary?.totals.decisions ?? "—", icon: <TrendingUp size={18} />, color: "text-slate-900", bg: "bg-slate-100" },
+            { label: "Overall Auto-Resolve", value: summary ? `${(summary.totals.overallAutoResolveRate * 100).toFixed(1)}%` : "—", icon: <Zap size={18} />, color: "text-emerald-700", bg: "bg-emerald-50" },
+            { label: "Human Overrides", value: summary?.totals.humanOverrides ?? "—", icon: <Users size={18} />, color: "text-amber-700", bg: "bg-amber-50" },
+            { label: "Active KB Entries", value: summary?.totals.activeKBEntries ?? "—", icon: <BookOpen size={18} />, color: "text-blue-700", bg: "bg-blue-50" },
           ].map((m) => (
             <Card key={m.label} className="light-card-elevated">
               <CardContent className="flex items-center gap-3 pt-0">
-                <div className={`p-2.5 rounded-xl ${m.bg}`}>
+                <div className={`p-2.5 rounded-lg ${m.bg}`}>
                   <span className={m.color}>{m.icon}</span>
                 </div>
                 <div>
-                  <p className="text-2xl font-bold text-foreground font-display metric-glow">{loading ? "…" : m.value}</p>
-                  <p className="text-xs text-muted-foreground">{m.label}</p>
+                  <p className="text-2xl font-bold text-slate-900 tabular-nums">{loading ? "…" : m.value}</p>
+                  <p className="text-xs text-slate-600">{m.label}</p>
                 </div>
               </CardContent>
             </Card>
@@ -165,10 +165,10 @@ export default function AnalyticsPage() {
             <CardContent>
               {latency.length === 0 ? (
                 <div className="text-center py-10 space-y-2">
-                  <div className="w-10 h-10 rounded-xl bg-violet-50 flex items-center justify-center mx-auto">
-                    <span className="text-violet-400">⏱</span>
+                  <div className="size-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto">
+                    <Clock size={18} className="text-slate-600" />
                   </div>
-                  <p className="text-sm text-muted-foreground">No step data yet.</p>
+                  <p className="text-sm text-slate-600">No step data yet.</p>
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height={220}>

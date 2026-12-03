@@ -195,43 +195,43 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
   return (
     <>
       <header
-        className={`header-light px-4 md:px-8 py-3.5 flex items-center justify-between sticky top-0 z-30 transition-shadow duration-200 ${
+        className={`header-light px-4 md:px-6 lg:px-8 py-3 flex items-center justify-between gap-3 sticky top-0 z-30 transition-shadow duration-150 ${
           scrolled ? "header-scrolled" : ""
         }`}
       >
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
           {mobileMenuButton}
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="text-base font-bold text-slate-900 tracking-tight font-display">{page.title}</h1>
-              <span className={`hidden sm:inline-block px-2 py-0.5 text-[10px] font-mono rounded-full border font-semibold ${modeBadge.style}`}>
+              <h1 className="text-sm sm:text-base font-semibold text-slate-900 tracking-tight truncate">{page.title}</h1>
+              <span className={`hidden sm:inline-flex items-center px-2 py-0.5 text-[10px] font-mono rounded-full border font-semibold whitespace-nowrap shrink-0 ${modeBadge.style}`}>
                 {modeBadge.label}
               </span>
             </div>
-            <p className="text-xs text-slate-500 hidden sm:block font-sans">{page.sub}</p>
+            <p className="text-xs text-slate-600 hidden sm:block truncate">{page.sub}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           {/* Quick Search Button (Opens Cmd+K Palette) */}
           <button
             type="button"
             onClick={() => setIsPaletteOpen(true)}
-            className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100/80 border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 transition-all cursor-pointer group"
+            className="hidden lg:inline-flex items-center gap-2 h-9 px-3 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition-colors cursor-pointer group whitespace-nowrap"
           >
-            <Search size={13} className="text-slate-400 group-hover:text-slate-600 transition-colors" />
-            <span className="text-xs">Search incidents, tickets, logs...</span>
-            <kbd className="ml-2 px-1.5 py-0.5 text-[10px] font-mono rounded bg-white border border-slate-200 text-slate-600 shadow-sm group-hover:border-slate-300">
+            <Search size={14} className="text-slate-500 group-hover:text-slate-700 transition-colors shrink-0" />
+            <span className="text-xs font-medium">Search workflows &amp; logs...</span>
+            <kbd className="ms-1.5 px-1.5 py-0.5 text-[10px] font-mono rounded bg-white border border-slate-200 text-slate-600">
               ⌘K
             </kbd>
           </button>
 
           {/* Live API Latency Indicator */}
           <div
-            className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-full px-3 py-1 cursor-default select-none transition-all hover:bg-emerald-100/60"
+            className="hidden sm:inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-full px-2.5 h-8 cursor-default select-none whitespace-nowrap"
             title="Live Backend /health Latency"
           >
-            <span className={`w-1.5 h-1.5 rounded-full ${latencyMs !== null ? "bg-emerald-500" : "bg-rose-500"}`} />
+            <span className={`size-1.5 rounded-full shrink-0 ${latencyMs !== null ? "bg-emerald-600" : "bg-rose-600"}`} />
             <span className="text-[11px] font-mono font-semibold text-emerald-800 tabular-nums">
               {latencyMs !== null ? `${latencyMs}ms API` : "offline"}
             </span>
@@ -243,10 +243,11 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
               <button
                 type="button"
                 onClick={() => setIsNotifOpen((prev) => !prev)}
-                className={`relative p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors ${
+                className={`relative inline-flex items-center justify-center size-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer ${
                   isNotifOpen ? "bg-slate-100 text-slate-900" : ""
                 }`}
                 title="Notifications & Alerts"
+                aria-label="Notifications and alerts"
               >
                 <Bell size={16} />
                 {unread > 0 && (
@@ -339,31 +340,36 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
 
           {/* User / Auth */}
           {user ? (
-            <div className="flex items-center gap-2.5 pl-2 border-l border-slate-200">
-              <div className="w-7 h-7 rounded-full bg-slate-900 flex items-center justify-center text-white text-xs font-semibold">
+            <div className="flex items-center gap-2.5 ps-2 border-l border-slate-200">
+              <div className="size-8 rounded-full bg-slate-900 flex items-center justify-center text-white text-xs font-semibold shrink-0">
                 {user.name?.[0]?.toUpperCase() ?? "A"}
               </div>
-              <div className="hidden sm:block text-left">
+              <div className="hidden sm:block text-left min-w-0">
                 <p className="text-xs font-semibold text-slate-900 truncate leading-tight">{user.name}</p>
-                <p className="text-[10px] text-slate-500 font-mono uppercase">{user.role}</p>
+                <p className="text-[10px] text-slate-600 font-mono uppercase">{user.role}</p>
               </div>
               <button
+                type="button"
                 onClick={logout}
                 title="Logout"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                aria-label="Logout"
+                className="inline-flex items-center justify-center size-9 rounded-lg text-slate-700 hover:text-rose-700 hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 <LogOut size={14} />
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <Link
                 href="/login"
-                className="px-3.5 py-1.5 rounded-xl text-xs font-medium text-slate-700 hover:text-slate-900 border border-slate-200 hover:bg-slate-50 transition-colors"
+                className="inline-flex items-center justify-center h-9 px-3 rounded-lg text-xs font-medium text-slate-700 hover:text-slate-900 border border-slate-200 bg-white hover:bg-slate-50 transition-colors whitespace-nowrap"
               >
                 Sign In
               </Link>
-              <Link href="/signup" className="px-3.5 py-1.5 rounded-xl text-xs font-semibold btn-executive">
+              <Link
+                href="/signup"
+                className="hidden sm:inline-flex items-center justify-center h-9 px-3.5 rounded-lg text-xs font-semibold btn-executive whitespace-nowrap"
+              >
                 Get Started
               </Link>
             </div>
@@ -440,10 +446,10 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-[10px] font-mono text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
+                        <span className="text-[10px] font-mono text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
                           {cmd.category}
                         </span>
-                        <ArrowRight size={12} className={isSelected ? "text-primary" : "text-slate-300"} />
+                        <ArrowRight size={12} className={isSelected ? "text-primary" : "text-slate-500"} />
                       </div>
                     </div>
                   );
@@ -452,7 +458,7 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
             </div>
 
             {/* Footer shortcuts */}
-            <div className="p-2.5 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between text-[11px] text-slate-400 font-mono">
+            <div className="p-2.5 border-t border-slate-100 bg-slate-50 flex items-center justify-between text-[11px] text-slate-600 font-mono">
               <div className="flex items-center gap-3">
                 <span>↑↓ Navigate</span>
                 <span>↵ Open</span>

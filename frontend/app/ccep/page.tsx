@@ -6,7 +6,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { api, type Decision, type Settings } from "@/lib/api";
 import { RadarChart, Radar, PolarGrid, PolarAngleAxis, ResponsiveContainer, Tooltip } from "recharts";
-import { AlertCircle, CheckCircle2, Search } from "lucide-react";
+import { AlertCircle, CheckCircle2, Search, BarChart3 } from "lucide-react";
 
 export default function CCEPPage() {
   const [decisions, setDecisions] = useState<Decision[]>([]);
@@ -96,10 +96,10 @@ export default function CCEPPage() {
             {!selected ? (
               <Card>
                 <CardContent className="py-16 text-center space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center mx-auto">
-                    <span className="text-primary/40 text-xl">◈</span>
+                  <div className="size-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto">
+                    <BarChart3 size={18} className="text-slate-600" />
                   </div>
-                  <p className="text-muted-foreground text-sm">Select a decision from the list to see its CCEP breakdown.</p>
+                  <p className="text-slate-600 text-sm">Select a decision from the list to see its CCEP breakdown.</p>
                 </CardContent>
               </Card>
             ) : (
@@ -120,7 +120,7 @@ export default function CCEPPage() {
                   <CardContent className="pt-4">
                     <div className="grid grid-cols-3 gap-4">
                       <div className="text-center">
-                        <p className="text-3xl font-bold text-primary font-display metric-glow">{selected.ccepScore.toFixed(4)}</p>
+                        <p className="text-3xl font-bold text-primary tabular-nums">{selected.ccepScore.toFixed(4)}</p>
                         <p className="text-xs text-muted-foreground mt-1">CCEP Score</p>
                       </div>
                       <div className="text-center">

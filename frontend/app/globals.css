@@ -1,5 +1,4 @@
-/* ── Google Fonts ────────────────────────────────────────────────────────── */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -7,36 +6,37 @@
 
 @layer base {
   :root {
-    /* ── Professional Light & AI-Proof Executive Palette ─────────────────── */
+    --font-sans:        'DM Sans';
+    --font-mono:        'JetBrains Mono';
+    /* ── Clean Google Cloud / Next.js Light Palette ──────────────────────── */
     --background:       210 40% 98%;         /* #f8fafc soft porcelain */
-    --foreground:       222 47% 11%;         /* #0f172a deep obsidian slate */
+    --foreground:       222 47% 11%;         /* #0f172a deep slate ink */
 
-    --card:             0 0% 100%;           /* #ffffff pure crisp white */
+    --card:             0 0% 100%;           /* #ffffff crisp white */
     --card-foreground:  222 47% 11%;         /* #0f172a */
 
-    --border:           214 32% 91%;         /* #e2e8f0 crisp hairline */
-    --input:            214 32% 91%;
-    --ring:             222 47% 11%;         /* #0f172a */
+    --border:           214 32% 89%;         /* #dae3ee clean hairline */
+    --input:            214 32% 86%;
+    --ring:             221 83% 53%;         /* #2563eb Google/Next accent blue */
 
-    --primary:          222 47% 11%;         /* #0f172a executive midnight */
+    --primary:          222 47% 11%;         /* #0f172a obsidian action */
     --primary-foreground: 0 0% 100%;
 
     --secondary:        210 40% 96%;         /* #f1f5f9 subtle chip bg */
     --secondary-foreground: 222 47% 20%;
 
     --muted:            210 40% 96%;         /* #f1f5f9 */
-    --muted-foreground: 215 16% 47%;         /* #64748b */
+    --muted-foreground: 215 22% 36%;         /* #475569 WCAG AA+ >=5.7:1 */
 
-    --accent:           210 40% 96%;         /* #f1f5f9 */
-    --accent-foreground: 222 47% 11%;
+    --accent:           214 95% 93%;
+    --accent-foreground: 221 83% 45%;
 
-    --destructive:      348 90% 50%;         /* #e11d48 */
+    --destructive:      348 85% 47%;
     --destructive-foreground: 0 0% 100%;
 
     --radius: 0.75rem;
 
-    /* ── Spring Easing ───────────────────────────────────────────────────── */
-    --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+    /* ── Exponential Deceleration Easing ─────────────────────────────────── */
     --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   }
 }
@@ -44,54 +44,52 @@
 @layer base {
   * { @apply border-border; }
   html {
-    font-family: 'Inter', system-ui, sans-serif;
+    font-family: var(--font-sans), system-ui, sans-serif;
     scroll-behavior: smooth;
     background-color: #f8fafc;
     color: #0f172a;
     color-scheme: light;
+    text-rendering: optimizeLegibility;
   }
   body {
     @apply bg-background text-foreground;
     font-feature-settings: "rlig" 1, "calt" 1, "tnum" 1;
-    overflow-x: hidden;
-    min-height: 100vh;
+    overflow-x: clip;
+    min-height: 100dvh;
     background-color: #f8fafc;
   }
 }
 
-/* ── Google / Next.js Clean Bordered Cards ─────────────────────────────── */
+/* ── Border-First Editorial Cards (Single Elevation Axis) ───────────────── */
 .light-card {
   background: #ffffff;
-  border: 1px solid #dadce0;
-  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.06);
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  border: 1px solid #e2e8f0;
+  transition: border-color 0.16s var(--ease-out-expo);
 }
 
 .light-card:hover {
   border-color: #cbd5e1;
-  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.10);
 }
 
 .light-card-elevated {
   background: #ffffff;
-  border: 1px solid #dadce0;
-  box-shadow: 0 2px 6px rgba(60, 64, 67, 0.08);
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  transition: border-color 0.16s var(--ease-out-expo), box-shadow 0.16s var(--ease-out-expo);
 }
 
 .light-card-elevated:hover {
-  border-color: #cbd5e1;
-  box-shadow: 0 4px 12px rgba(60, 64, 67, 0.10);
+  border-color: #94a3b8;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
 }
 
 /* ── Clean Double-Bezel Architecture (Light Hardware) ────────────────────── */
 .bezel-outer {
   background: rgba(241, 245, 249, 0.7);
   border: 1px solid rgba(226, 232, 240, 0.9);
-  border-radius: 1rem;
+  border-radius: 0.75rem;
   padding: 3px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
-  transition: all 0.25s var(--ease-spring);
+  transition: border-color 0.2s var(--ease-out-expo);
 }
 
 .bezel-outer:hover {
@@ -211,13 +209,13 @@
 
 .terminal-body {
   padding: 12px;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
-  line-height: 1.6;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.65;
   color: #1e293b;
 }
 
-.terminal-line-started   { color: #1a73e8; }
+.terminal-line-started   { color: #1d4ed8; }
 .terminal-line-completed { color: #047857; }
 .terminal-line-failed    { color: #dc2626; }
 .terminal-line-retrying  { color: #b45309; }
@@ -226,12 +224,12 @@
 .shimmer {
   background: linear-gradient(
     90deg,
-    rgba(0, 0, 0, 0.02) 25%,
-    rgba(0, 0, 0, 0.06) 50%,
-    rgba(0, 0, 0, 0.02) 75%
+    rgba(15, 23, 42, 0.03) 25%,
+    rgba(15, 23, 42, 0.07) 50%,
+    rgba(15, 23, 42, 0.03) 75%
   );
   background-size: 200% 100%;
-  animation: shimmerSlide 2s ease-in-out infinite;
+  animation: shimmerSlide 1.8s ease-in-out infinite;
 }
 
 @keyframes shimmerSlide {
@@ -242,7 +240,7 @@
 .stagger-in > * {
   opacity: 0;
   transform: translateY(6px);
-  animation: staggerFadeUp 0.4s var(--ease-spring) forwards;
+  animation: staggerFadeUp 0.25s var(--ease-out-expo) forwards;
 }
 
 .stagger-in > *:nth-child(1) { animation-delay: 0ms; }
@@ -321,7 +319,7 @@
 }
 
 .score-bar-fill {
-  animation: scoreFill 0.8s var(--ease-spring) forwards;
+  animation: scoreFill 0.55s var(--ease-out-expo) forwards;
 }
 
 /* ── Professional Scrollbar ─────────────────────────────────────────────── */
@@ -346,9 +344,9 @@
 }
 
 .font-display {
-  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
 }
 
 .font-mono {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono), ui-monospace, monospace;
 }

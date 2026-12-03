@@ -345,7 +345,7 @@ export default function OnboardingPage() {
                   { label: "w1 — Model Confidence (1−conf)", val: w1, set: setW1, color: "bg-primary" },
                   { label: "w2 — Historical Error Rate", val: w2, set: setW2, color: "bg-amber-400" },
                   { label: "w3 — Guardrail Flag Count", val: w3, set: setW3, color: "bg-red-400" },
-                  { label: "w4 — Action Reversibility", val: w4, set: setW4, color: "bg-violet-500" },
+                  { label: "w4 — Action Reversibility", val: w4, set: setW4, color: "bg-amber-600" },
                 ].map((w) => (
                   <div key={w.label} className="space-y-1">
                     <div className="flex items-center justify-between">

@@ -22,7 +22,7 @@ export function CardSpotlight({
   return (
     <div
       className={cn(
-        "p-6 rounded-2xl relative border border-slate-200 bg-white shadow-card hover:border-slate-300 transition-colors duration-200",
+        "light-card p-5 rounded-xl relative",
         className
       )}
       {...props}

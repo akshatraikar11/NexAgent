@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { StatefulButton } from "@/components/ui/stateful-button";
 import { Input } from "@/components/ui/input";
 import { usePipeline } from "@/lib/usePipeline";
-import { Play, Square, Clock, Zap, Terminal, Radio, CheckCircle2 } from "lucide-react";
+import { Play, Square, Clock, Zap, Terminal, Radio, CheckCircle2, Activity } from "lucide-react";
 
 const STATUS_CONFIG: Record<string, { color: string; dotColor: string }> = {
   STARTED:   { color: "text-blue-500",    dotColor: "bg-blue-500" },
@@ -87,60 +87,65 @@ export default function TriagePage() {
             </p>
 
             {/* Mode Selector */}
-            <div className="flex items-center gap-4 text-xs">
-              <label className="flex items-center gap-1.5 cursor-pointer font-medium">
-                <input
-                  type="radio"
-                  name="triage-mode"
-                  checked={!isLiveJira}
-                  onChange={() => {
-                    setIsLiveJira(false);
-                    setIssueKey(PRESETS[0].key);
-                    setTitle(PRESETS[0].t);
-                    setDescription(PRESETS[0].d);
-                  }}
-                  disabled={streaming}
-                  className="text-primary"
-                />
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button
+                type="button"
+                disabled={streaming}
+                onClick={() => {
+                  setIsLiveJira(false);
+                  setIssueKey(PRESETS[0].key);
+                  setTitle(PRESETS[0].t);
+                  setDescription(PRESETS[0].d);
+                }}
+                className={`inline-flex items-center gap-2 h-9 px-3.5 rounded-lg border font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  !isLiveJira
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
                 Demo Scenarios
-              </label>
-              <label className="flex items-center gap-1.5 cursor-pointer font-medium text-blue-600 dark:text-blue-400">
-                <input
-                  type="radio"
-                  name="triage-mode"
-                  checked={isLiveJira}
-                  onChange={() => {
-                    setIsLiveJira(true);
-                    setIssueKey("SCRUM-5");
-                    setTitle(JIRA_LIVE_ISSUES[0].t);
-                    setDescription(JIRA_LIVE_ISSUES[0].d);
-                  }}
-                  disabled={streaming}
-                  className="text-primary"
-                />
-                <Radio size={12} className="animate-pulse" />
-                Live Jira Cloud Issue / Custom Ticket Input
-              </label>
+              </button>
+              <button
+                type="button"
+                disabled={streaming}
+                onClick={() => {
+                  setIsLiveJira(true);
+                  setIssueKey("SCRUM-5");
+                  setTitle(JIRA_LIVE_ISSUES[0].t);
+                  setDescription(JIRA_LIVE_ISSUES[0].d);
+                }}
+                className={`inline-flex items-center gap-2 h-9 px-3.5 rounded-lg border font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  isLiveJira
+                    ? "bg-blue-600 text-white border-blue-600"
+                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                <Radio size={13} />
+                Live Jira Cloud Issue / Custom Input
+              </button>
             </div>
 
             {!isLiveJira ? (
               /* Quick scenario presets */
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5">
                 {PRESETS.map((s) => (
                   <button
                     key={s.t}
+                    type="button"
                     onClick={() => {
                       setIssueKey(s.key);
                       setTitle(s.t);
                       setDescription(s.d);
                     }}
                     disabled={streaming}
-                    className={`bg-white hover:bg-slate-50 rounded-xl p-2.5 text-left group disabled:opacity-50 disabled:pointer-events-none border transition-colors ${
-                      title === s.t ? "border-primary/50 bg-primary/5" : "border-border"
+                    className={`rounded-lg p-3 text-left group disabled:opacity-50 disabled:pointer-events-none border transition-colors cursor-pointer ${
+                      title === s.t
+                        ? "border-blue-600 bg-blue-50/70"
+                        : "bg-white border-slate-200 hover:bg-slate-50 hover:border-slate-300"
                     }`}
                   >
-                    <span className="text-[10px] font-mono font-semibold text-primary uppercase tracking-wider">{s.key}</span>
-                    <p className="text-[11px] font-medium text-foreground mt-1 line-clamp-2 leading-tight">{s.t}</p>
+                    <span className="text-[11px] font-mono font-semibold text-blue-700 uppercase tracking-wider">{s.key}</span>
+                    <p className="text-xs font-medium text-slate-900 mt-1 line-clamp-2 leading-snug">{s.t}</p>
                   </button>
                 ))}
               </div>
@@ -319,7 +324,7 @@ export default function TriagePage() {
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-sm text-muted-foreground">CCEP Score</span>
-                    <span className="font-bold tabular-nums font-display text-lg metric-glow">{result.ccepScore.toFixed(4)}</span>
+                    <span className="font-bold tabular-nums text-lg">{result.ccepScore.toFixed(4)}</span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-sm text-muted-foreground">LLM Source</span>
@@ -421,38 +426,38 @@ export default function TriagePage() {
                 </div>
               ) : (
                 <div className="text-center py-8 space-y-2">
-                  <div className="w-9 h-9 rounded-xl bg-violet-50 flex items-center justify-center mx-auto">
-                    <span className="text-violet-400 text-sm">◈</span>
+                  <div className="size-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto">
+                    <Activity size={16} className="text-slate-600" />
                   </div>
-                  <p className="text-sm text-muted-foreground">No result yet…</p>
+                  <p className="text-sm text-slate-600">No result yet…</p>
                 </div>
               )}
             </CardContent>
           </Card>
         </div>
 
-        {/* SSE log — dark terminal */}
+        {/* SSE log — clean light console */}
         <Card className="overflow-hidden">
-          <CardHeader><CardTitle className="flex items-center gap-2"><Terminal size={14} className="text-primary" />Live SSE Event Stream</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="flex items-center gap-2"><Terminal size={14} className="text-slate-700" />Live SSE Event Stream</CardTitle></CardHeader>
           <CardContent className="p-0">
             <div className="terminal mx-4 mb-4">
               <div className="terminal-header">
-                <div className="terminal-dot bg-red-400/80" />
-                <div className="terminal-dot bg-amber-400/80" />
-                <div className="terminal-dot bg-emerald-400/80" />
-                <span className="text-[10px] text-violet-300/50 ml-2 font-mono">ticket-triage-sse</span>
+                <div className="terminal-dot bg-rose-500" />
+                <div className="terminal-dot bg-amber-500" />
+                <div className="terminal-dot bg-emerald-500" />
+                <span className="text-[11px] text-slate-600 ms-2 font-mono font-medium">ticket-triage-sse</span>
               </div>
               <div ref={terminalBodyRef} className="terminal-body h-36 overflow-y-auto space-y-0.5">
                 {rawLog.length === 0 ? (
-                  <p className="text-violet-400/50">$ awaiting pipeline execution…</p>
+                  <p className="text-slate-600">$ awaiting pipeline execution…</p>
                 ) : rawLog.map((line, i) => {
                   const cls = line.includes("COMPLETED") ? "terminal-line-completed"
                     : line.includes("FAILED") ? "terminal-line-failed"
                     : line.includes("STARTED") ? "terminal-line-started"
                     : line.includes("RETRY") ? "terminal-line-retrying"
                     : "";
-                  return <div key={i} className={cls || "text-violet-300/70"}>
-                    <span className="text-violet-400/30 mr-2 select-none">{String(i + 1).padStart(2, "0")}</span>
+                  return <div key={i} className={cls || "text-slate-800"}>
+                    <span className="text-slate-500 me-2 select-none tabular-nums">{String(i + 1).padStart(2, "0")}</span>
                     {line}
                   </div>;
                 })}

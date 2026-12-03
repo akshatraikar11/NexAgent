@@ -24,7 +24,7 @@ const SECI_PHASES = [
     direction: "Tacit → Tacit",
     description: "Operator observes pipeline decision with full CCEP signal breakdown",
     icon: <Users size={18} />,
-    color: "bg-violet-50 text-violet-600 border-violet-200",
+    color: "bg-blue-50 text-blue-700 border-blue-200",
     metric: "pipeline_runs",
   },
   {

@@ -104,7 +104,7 @@ export default function KnowledgeBasePage() {
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           {[
             { label: "Total Entries", value: entries.length, color: "text-primary" },
-            { label: "Auto-Learned", value: autoEntries.length, color: "text-violet-600" },
+            { label: "Auto-Learned", value: autoEntries.length, color: "text-blue-700" },
             { label: "Manually Added", value: manualEntries.length, color: "text-sky-600" },
             { label: "Active", value: entries.filter(e => !e.isOverridden).length, color: "text-emerald-600" },
             { label: "Total Reuses", value: entries.reduce((s, e) => s + e.timesReused, 0), color: "text-amber-600" },

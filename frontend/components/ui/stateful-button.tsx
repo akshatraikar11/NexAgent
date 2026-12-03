@@ -116,11 +116,11 @@ export function StatefulButton({
       layout
       whileTap={disabled || activePhase === "loading" ? undefined : { scale: 0.98 }}
       className={cn(
-        "inline-flex cursor-pointer items-center justify-center gap-2 rounded-full font-semibold text-white transition-all duration-200 ring-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60 disabled:opacity-55 disabled:cursor-not-allowed shadow-sm",
+        "inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg font-semibold text-white transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:opacity-55 disabled:cursor-not-allowed whitespace-nowrap",
         activePhase === "success"
-          ? "bg-emerald-600 hover:bg-emerald-600 hover:ring-2 hover:ring-emerald-500/40"
-          : "bg-slate-900 hover:bg-slate-800 hover:ring-2 hover:ring-slate-900/30",
-        size === "sm" ? "h-8 px-4 text-xs min-w-[128px]" : "h-9 px-5 text-sm min-w-[144px]",
+          ? "bg-emerald-600 hover:bg-emerald-700"
+          : "bg-slate-900 hover:bg-slate-800",
+        size === "sm" ? "h-9 px-4 text-xs min-w-[132px]" : "h-10 px-5 text-sm min-w-[144px]",
         className
       )}
       {...props}
@@ -147,7 +147,7 @@ export function StatefulButton({
               strokeWidth="2.4"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="shrink-0 text-cyan-300"
+              className="shrink-0 text-white"
             >
               <path d="M12 3a9 9 0 1 0 9 9" />
             </motion.svg>

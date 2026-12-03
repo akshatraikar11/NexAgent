@@ -133,80 +133,80 @@ export default function OverviewPage() {
           </TextRevealCardDescription>
         </TextRevealCard>
 
-        {/* Aceternity Card Spotlight KPI Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 stagger-in">
+        {/* Primary KPI Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 stagger-in">
           {/* Total Decisions */}
-          <CardSpotlight color="#38bdf8" className="space-y-3">
+          <CardSpotlight className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Total Decisions</span>
+              <span className="text-xs font-medium text-slate-600">Total Decisions</span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-blue-50 text-blue-700 border border-blue-200">
                 LIVE
               </span>
             </div>
             <div className="flex items-baseline justify-between">
-              <p className="text-3xl font-extrabold text-slate-900 font-display tracking-tight">
+              <p className="text-3xl font-bold text-slate-900 tracking-tight tabular-nums">
                 {totalCount > 0 ? totalCount.toLocaleString() : "—"}
               </p>
-              <span className="text-[10px] font-mono text-slate-400">ALL TIME</span>
+              <span className="text-[10px] font-mono text-slate-600">ALL TIME</span>
             </div>
-            <p className="text-[10px] text-slate-400 font-mono">
+            <p className="text-[11px] text-slate-600 font-mono">
               {totalCount === 0 ? "Run a pipeline to see live data" : `${autoResolved} auto-resolved · ${totalCount - autoResolved} escalated`}
             </p>
           </CardSpotlight>
 
           {/* Auto-Resolve Rate */}
-          <CardSpotlight color="#10b981" className="space-y-3">
+          <CardSpotlight className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Auto-Resolve Rate</span>
+              <span className="text-xs font-medium text-slate-600">Auto-Resolve Rate</span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                 LIVE
               </span>
             </div>
             <div className="flex items-baseline justify-between">
-              <p className="text-3xl font-extrabold text-emerald-600 font-display tracking-tight">
+              <p className="text-3xl font-bold text-emerald-700 tracking-tight tabular-nums">
                 {autoRate}
               </p>
-              <span className="text-[10px] font-mono text-slate-400">θ = {settings?.ccepThreshold ?? "0.32"}</span>
+              <span className="text-[10px] font-mono text-slate-600 tabular-nums">θ = {settings?.ccepThreshold ?? "0.32"}</span>
             </div>
-            <p className="text-[10px] text-slate-400 font-mono">
+            <p className="text-[11px] text-slate-600 font-mono">
               {totalCount === 0 ? "No decisions yet" : "Score < threshold → auto-resolve"}
             </p>
           </CardSpotlight>
 
           {/* Avg CCEP Score */}
-          <CardSpotlight color="#6366f1" className="space-y-3">
+          <CardSpotlight className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Avg CCEP Score</span>
+              <span className="text-xs font-medium text-slate-600">Avg CCEP Score</span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-slate-100 text-slate-700 border border-slate-200">
                 LIVE
               </span>
             </div>
             <div className="flex items-baseline justify-between">
-              <p className="text-3xl font-extrabold text-slate-900 font-display tracking-tight">
+              <p className="text-3xl font-bold text-slate-900 tracking-tight tabular-nums">
                 {avgCCEP}
               </p>
-              <span className="text-[10px] font-mono text-slate-400">ESCALATE ≥ {settings?.ccepThreshold ?? "0.32"}</span>
+              <span className="text-[10px] font-mono text-slate-600 tabular-nums">ESCALATE ≥ {settings?.ccepThreshold ?? "0.32"}</span>
             </div>
-            <p className="text-[10px] text-slate-400 font-mono">
+            <p className="text-[11px] text-slate-600 font-mono">
               {totalCount === 0 ? "No decisions yet" : "Higher score = higher risk"}
             </p>
           </CardSpotlight>
 
           {/* Pipelines */}
-          <CardSpotlight color="#3b82f6" className="space-y-3">
+          <CardSpotlight className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Active Pipelines</span>
+              <span className="text-xs font-medium text-slate-600">Active Pipelines</span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-blue-50 text-blue-700 border border-blue-200">
                 6 WORKFLOWS
               </span>
             </div>
             <div className="flex items-baseline justify-between">
-              <p className="text-3xl font-extrabold text-blue-600 font-display tracking-tight">
+              <p className="text-3xl font-bold text-blue-600 tracking-tight tabular-nums">
                 6
               </p>
-              <span className="text-[10px] font-mono text-slate-400">COVERAGE</span>
+              <span className="text-[10px] font-mono text-slate-600">COVERAGE</span>
             </div>
-            <p className="text-[10px] text-slate-400 font-mono">
+            <p className="text-[11px] text-slate-600 font-mono">
               Triage · Incident · KB · CI · Build · MergeGate
             </p>
           </CardSpotlight>
@@ -215,15 +215,15 @@ export default function OverviewPage() {
         {/* Middle Section: Interactive Visual AI Pipeline + Live Incident Feed */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Interactive AI Decision Pipeline (2 Cols) */}
-          <div className="lg:col-span-2 light-card rounded-2xl p-6 space-y-5">
+          <div className="lg:col-span-2 light-card rounded-xl p-6 space-y-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-slate-100 text-slate-900 border border-slate-200">
+                <div className="p-2 rounded-lg bg-slate-100 text-slate-900 border border-slate-200">
                   <Layers size={16} />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 font-display">Interactive AI Decision Pipeline</h3>
-                  <p className="text-xs text-slate-500">Signal ingestion, multi-agent consensus, and automated execution</p>
+                  <h3 className="text-base font-semibold text-slate-900">Interactive AI Decision Pipeline</h3>
+                  <p className="text-xs text-slate-600">Signal ingestion, multi-agent consensus, and automated execution</p>
                 </div>
               </div>
               <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -232,21 +232,21 @@ export default function OverviewPage() {
             </div>
 
             {/* Topology Pipeline Map */}
-            <div className="rounded-xl p-5 bg-slate-50 border border-slate-200/80 overflow-x-auto">
+            <div className="rounded-lg p-5 bg-slate-50 border border-slate-200 overflow-x-auto">
               <div className="min-w-[600px] grid grid-cols-4 gap-4">
                 {/* 1. Ingestion (real connectors only) */}
                 <div className="space-y-2.5">
-                  <div className="text-[10px] font-mono uppercase text-slate-500 font-bold tracking-wider">
+                  <div className="text-[10px] font-mono uppercase text-slate-600 font-semibold tracking-wider">
                     1. Sources
                   </div>
                   <div className="space-y-1.5">
                     {["Jira", "Slack", "GitHub", "Sentry", "PagerDuty", "MCP"].map((src) => (
                       <div
                         key={src}
-                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-300 transition-colors text-xs font-mono text-slate-700 flex items-center justify-between shadow-xs"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-300 transition-colors text-xs font-mono text-slate-800 flex items-center justify-between"
                       >
                         <span>{src}</span>
-                        <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                        <span className="size-1.5 rounded-full bg-blue-600" />
                       </div>
                     ))}
                   </div>
@@ -254,23 +254,23 @@ export default function OverviewPage() {
 
                 {/* 2. Multi-Agent */}
                 <div className="space-y-2.5">
-                  <div className="text-[10px] font-mono uppercase text-slate-500 font-bold tracking-wider">
+                  <div className="text-[10px] font-mono uppercase text-slate-600 font-semibold tracking-wider">
                     2. Multi-Agent
                   </div>
                   <div className="space-y-1.5">
-                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs font-mono space-y-1 shadow-xs">
-                      <div className="flex justify-between text-slate-900 font-bold">
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs font-mono space-y-1">
+                      <div className="flex justify-between text-slate-900 font-semibold">
                         <span>Gemini Flash</span>
                         <span className="text-blue-600">LLM-1</span>
                       </div>
-                      <p className="text-[10px] text-slate-500">Root-cause inference</p>
+                      <p className="text-[10px] text-slate-600">Root-cause inference</p>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs font-mono space-y-1 shadow-xs">
-                      <div className="flex justify-between text-slate-900 font-bold">
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs font-mono space-y-1">
+                      <div className="flex justify-between text-slate-900 font-semibold">
                         <span>Groq Llama-3</span>
                         <span className="text-blue-600">LLM-2</span>
                       </div>
-                      <p className="text-[10px] text-slate-500">Consensus validation</p>
+                      <p className="text-[10px] text-slate-600">Consensus validation</p>
                     </div>
                     <div className="p-2 rounded-lg bg-slate-100 border border-slate-200 text-[10px] font-mono text-slate-600 text-center font-medium">
                       Cosine Similarity Gate
@@ -280,19 +280,19 @@ export default function OverviewPage() {
 
                 {/* 3. CCEP Engine */}
                 <div className="space-y-2.5">
-                  <div className="text-[10px] font-mono uppercase text-slate-500 font-bold tracking-wider">
+                  <div className="text-[10px] font-mono uppercase text-slate-600 font-semibold tracking-wider">
                     3. CCEP Engine
                   </div>
                   <div className="space-y-1.5">
                     <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-mono">
-                      <span className="text-emerald-800 font-bold block">Score &lt; θ ({activeThreshold.toFixed(2)})</span>
-                      <span className="text-[10px] text-emerald-600">→ AUTO_RESOLVE (if preconditions pass)</span>
+                      <span className="text-emerald-800 font-semibold block">Score &lt; θ ({activeThreshold.toFixed(2)})</span>
+                      <span className="text-[10px] text-emerald-700">→ AUTO_RESOLVE</span>
                     </div>
                     <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-mono">
-                      <span className="text-rose-800 font-bold block">Score ≥ θ ({activeThreshold.toFixed(2)})</span>
-                      <span className="text-[10px] text-rose-600">→ ESCALATE to human</span>
+                      <span className="text-rose-800 font-semibold block">Score ≥ θ ({activeThreshold.toFixed(2)})</span>
+                      <span className="text-[10px] text-rose-700">→ ESCALATE to human</span>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-mono text-amber-700 text-center font-medium">
+                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-mono text-amber-800 text-center font-medium">
                       Mode: {health?.executionMode === "shadow" ? "SHADOW (dry-run)" : modeLabel}
                     </div>
                   </div>
@@ -300,7 +300,7 @@ export default function OverviewPage() {
 
                 {/* 4. Real Dispatch Actions */}
                 <div className="space-y-2.5">
-                  <div className="text-[10px] font-mono uppercase text-slate-500 font-bold tracking-wider">
+                  <div className="text-[10px] font-mono uppercase text-slate-600 font-semibold tracking-wider">
                     4. Actions
                   </div>
                   <div className="space-y-1.5">
@@ -312,7 +312,7 @@ export default function OverviewPage() {
                       "Squash-merge",
                       "Host diagnostics / DNS flush",
                     ].map((action) => (
-                      <div key={action} className="p-1.5 px-2.5 rounded-lg bg-white border border-slate-200 text-[11px] font-mono text-slate-800 shadow-xs font-medium">
+                      <div key={action} className="p-1.5 px-2.5 rounded-lg bg-white border border-slate-200 text-[11px] font-mono text-slate-800 font-medium">
                         {action}
                       </div>
                     ))}
@@ -323,20 +323,20 @@ export default function OverviewPage() {
           </div>
 
           {/* Live Decision Stream (1 Col) */}
-          <div className="light-card rounded-2xl p-6 space-y-4 flex flex-col h-full">
+          <div className="light-card rounded-xl p-6 space-y-4 flex flex-col h-full">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Terminal size={16} className="text-slate-700" />
-                <h3 className="text-base font-bold text-slate-900 font-display">Recent Decisions</h3>
+                <h3 className="text-base font-semibold text-slate-900">Recent Decisions</h3>
               </div>
-              <span className="text-[10px] font-mono text-slate-400">{modeLabel}</span>
+              <span className="text-[10px] font-mono text-slate-600">{modeLabel}</span>
             </div>
 
-            <div className="flex-1 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 overflow-y-auto max-h-[360px]">
+            <div className="flex-1 p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2 overflow-y-auto max-h-[360px]">
               {decisions.length === 0 ? (
                 <div className="flex flex-col items-center justify-center text-center py-10 px-3 space-y-3">
                   <p className="text-xs font-mono text-slate-700 font-medium">No decisions recorded yet.</p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-600">
                     Run a pipeline to generate live CCEP scores, guardrail traces, and SSE telemetry.
                   </p>
                   <Link href="/triage">
@@ -349,10 +349,10 @@ export default function OverviewPage() {
                 decisions.slice(0, 6).map((d) => (
                   <div
                     key={d.id}
-                    className="p-3 rounded-lg bg-white border border-slate-200 space-y-1 shadow-xs"
+                    className="p-3 rounded-lg bg-white border border-slate-200 space-y-1"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-mono text-slate-500">{timeAgo(d.createdAt)} #{d.id.slice(0, 5)}</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-mono text-slate-600">{timeAgo(d.createdAt)} #{d.id.slice(0, 5)}</span>
                       <Badge
                         variant={
                           d.decision === "AUTO_RESOLVE"
@@ -368,7 +368,7 @@ export default function OverviewPage() {
                       </Badge>
                     </div>
                     <p className="text-xs text-slate-900 font-mono font-medium truncate">{d.ticket?.title || d.id}</p>
-                    <p className="text-[10px] text-slate-500 font-mono">CCEP Score: {d.ccepScore.toFixed(3)}</p>
+                    <p className="text-[10px] text-slate-600 font-mono tabular-nums">CCEP Score: {d.ccepScore.toFixed(3)}</p>
                   </div>
                 ))
               )}
@@ -379,18 +379,18 @@ export default function OverviewPage() {
         {/* Bottom Section: System Health + CCEP Weights */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* System Infrastructure */}
-          <div className="light-card rounded-2xl p-6 space-y-4">
+          <div className="light-card rounded-xl p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Server size={16} className="text-slate-700" />
-                <h3 className="text-base font-bold text-slate-900 font-display">System Infrastructure Mesh</h3>
+                <h3 className="text-base font-semibold text-slate-900">System Infrastructure Mesh</h3>
               </div>
-              <span className="text-xs text-slate-500 font-mono">
+              <span className="text-xs text-slate-600 font-mono">
                 {lastChecked ? `Checked ${lastChecked.toLocaleTimeString()}` : "Checking..."}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[
                 { label: "Backend API (Express)", status: health ? "UP" : "DOWN", icon: Server },
                 { label: "PostgreSQL Database",  status: health?.db ? "UP" : "DOWN", icon: Database },
@@ -399,13 +399,13 @@ export default function OverviewPage() {
               ].map((svc) => (
                 <div
                   key={svc.label}
-                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between"
+                  className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <svc.icon size={15} className="text-slate-600" />
-                    <span className="text-xs font-semibold text-slate-800">{svc.label}</span>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <svc.icon size={15} className="text-slate-600 shrink-0" />
+                    <span className="text-xs font-semibold text-slate-800 truncate">{svc.label}</span>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <ServiceDot status={svc.status} />
                     <span className="text-[10px] font-mono text-slate-700 font-bold">{svc.status}</span>
                   </div>
@@ -415,11 +415,11 @@ export default function OverviewPage() {
           </div>
 
           {/* CCEP Weights Configuration */}
-          <div className="light-card rounded-2xl p-6 space-y-4">
+          <div className="light-card rounded-xl p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Cpu size={16} className="text-slate-700" />
-                <h3 className="text-base font-bold text-slate-900 font-display">CCEP Signal Weights</h3>
+                <h3 className="text-base font-semibold text-slate-900">CCEP Signal Weights</h3>
               </div>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-100 text-slate-700 border border-slate-200 font-semibold">
                 THRESHOLD: {activeThreshold.toFixed(2)}
@@ -438,7 +438,7 @@ export default function OverviewPage() {
                     <span className="text-slate-600">{w.label}</span>
                     <span className="text-slate-900 font-bold tabular-nums">{w.val.toFixed(3)}</span>
                   </div>
-                  <div className="h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200/60">
+                  <div className="h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
                     <div
                       className={`h-full ${w.color} rounded-full score-bar-fill`}
                       style={{ width: `${w.val * 100}%` }}
@@ -450,12 +450,12 @@ export default function OverviewPage() {
           </div>
         </div>
 
-        {/* Modular 6-Workflow Catalog + Architecture FAQ (ChatDeck-style clean sections) */}
+        {/* Modular 6-Workflow Catalog + Architecture FAQ */}
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-base font-bold text-slate-900 font-display">Orchestrated Workflow Suite</h2>
-              <p className="text-xs text-slate-500">All 6 DAG pipelines share the same audited CCEP escalation policy</p>
+              <h2 className="text-base font-semibold text-slate-900">Orchestrated Workflow Suite</h2>
+              <p className="text-xs text-slate-600">All 6 DAG pipelines share the same audited CCEP escalation policy</p>
             </div>
             <Link href="/dashboard" className="text-xs font-medium text-blue-600 hover:underline inline-flex items-center gap-1">
               Full telemetry <ArrowRight size={12} />
@@ -478,17 +478,17 @@ export default function OverviewPage() {
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700">
+                    <div className="size-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700">
                       <wf.icon size={15} />
                     </div>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-slate-600">
                       {wf.tag}
                     </span>
                   </div>
-                  <h3 className="text-sm font-semibold text-slate-900 font-display group-hover:text-blue-600 transition-colors">
+                  <h3 className="text-sm font-semibold text-slate-900 group-hover:text-blue-600 transition-colors">
                     {wf.title}
                   </h3>
-                  <p className="text-xs text-slate-500 leading-relaxed">{wf.desc}</p>
+                  <p className="text-xs text-slate-600 leading-relaxed">{wf.desc}</p>
                 </div>
                 <span className="text-[11px] font-medium text-slate-700 inline-flex items-center gap-1 pt-1">
                   Open workflow <ArrowRight size={12} className="group-hover:translate-x-0.5 transition-transform" />
@@ -499,10 +499,10 @@ export default function OverviewPage() {
         </div>
 
         {/* Clean Accordion Reference */}
-        <div className="light-card rounded-2xl p-6 space-y-4">
+        <div className="light-card rounded-xl p-6 space-y-4">
           <div>
-            <h3 className="text-base font-bold text-slate-900 font-display">Platform Governance & Architecture FAQ</h3>
-            <p className="text-xs text-slate-500">Core operational guarantees across execution, security, and calibration</p>
+            <h3 className="text-base font-semibold text-slate-900">Platform Governance &amp; Architecture FAQ</h3>
+            <p className="text-xs text-slate-600">Core operational guarantees across execution, security, and calibration</p>
           </div>
           <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden bg-white">
             {[

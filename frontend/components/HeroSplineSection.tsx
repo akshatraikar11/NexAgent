@@ -135,24 +135,22 @@ export function HeroSplineSection({
   const showDropdown = focused || normalizedQuery.length > 0;
 
   return (
-    <section className="w-full rounded-2xl bg-white border border-slate-200 shadow-subtle p-6 md:p-8">
-      <div className="flex flex-col gap-6">
-        {/* Top bar: status badges + refresh */}
+    <section className="w-full light-card rounded-xl p-5 md:p-7">
+      <div className="flex flex-col gap-5">
+        {/* Top utility row: single non-duplicate policy badge + primary actions */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 text-slate-700 text-xs font-mono">
+            <span className="inline-flex items-center gap-2 px-2.5 h-8 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 text-xs font-mono">
               <span
-                className={`h-2 w-2 rounded-full ${
-                  isLive ? "bg-emerald-500" : "bg-amber-500"
+                className={`size-2 rounded-full ${
+                  isLive ? "bg-emerald-600" : "bg-amber-600"
                 }`}
               />
-              CCEP ENGINE · {modeLabel}
+              {modeLabel} · Gate θ={threshold.toFixed(2)}
             </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 text-slate-600 text-xs font-mono">
-              API: {healthLatency}
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 text-slate-600 text-xs font-mono">
-              <ShieldCheck className="w-3.5 h-3.5 text-slate-700" />θ = {threshold.toFixed(2)}
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 text-xs font-mono tabular-nums">
+              <ShieldCheck className="size-3.5 text-blue-600" />
+              {activeDecisionsCount} audited · {apiLabelSafe(healthLatency)}
             </span>
           </div>
 
@@ -162,67 +160,43 @@ export function HeroSplineSection({
                 type="button"
                 onClick={onRefresh}
                 disabled={isRefreshing}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
                 title="Refresh real-time telemetry"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+                <RefreshCw className={`size-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
                 Sync
               </button>
             )}
             <Link
               href="/triage"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
             >
               Run Triage
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="size-3.5" />
             </Link>
           </div>
         </div>
 
         {/* Clean non-gradient editorial heading */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <div className="space-y-2">
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold font-display tracking-tight text-slate-900 leading-tight">
-              Autonomous Triage.{" "}
-              <PointerHighlight
-                rectangleClassName="bg-slate-100 border-slate-300"
-                pointerClassName="text-slate-700"
-              >
-                <span className="text-slate-900">Calibrated Escalation.</span>
-              </PointerHighlight>
-            </h1>
-            <p className="text-sm text-slate-500 max-w-3xl leading-relaxed">
-              Search live decisions, jump to any of the 6 DAG pipelines, or inspect deterministic CCEP risk attribution across your stack.
-            </p>
-          </div>
-
-          {/* Flat 4-metric architectural ledger */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
-            <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200">
-              <p className="text-[10px] font-mono uppercase tracking-wider text-slate-500">Decisions</p>
-              <p className="text-lg font-bold text-slate-900 tabular-nums">{activeDecisionsCount}</p>
-            </div>
-            <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200">
-              <p className="text-[10px] font-mono uppercase tracking-wider text-slate-500">Auto-Resolve</p>
-              <p className="text-lg font-bold text-emerald-700 tabular-nums">{autoRate}</p>
-            </div>
-            <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200">
-              <p className="text-[10px] font-mono uppercase tracking-wider text-slate-500">Escalated</p>
-              <p className="text-lg font-bold text-amber-700 tabular-nums">
-                {activeDecisionsCount === 0 ? "—" : escalatedCount}
-              </p>
-            </div>
-            <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200">
-              <p className="text-[10px] font-mono uppercase tracking-wider text-slate-500">Gate Policy</p>
-              <p className="text-lg font-bold text-slate-900 tabular-nums font-mono">θ={threshold.toFixed(2)}</p>
-            </div>
-          </div>
+        <div className="space-y-3 max-w-4xl">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 leading-snug text-balance">
+            Autonomous Triage.{" "}
+            <PointerHighlight
+              rectangleClassName="bg-blue-50/90 border-blue-200"
+              pointerClassName="text-blue-600"
+            >
+              <span className="text-slate-900">Calibrated Escalation.</span>
+            </PointerHighlight>
+          </h1>
+          <p className="text-sm text-slate-600 max-w-2xl leading-relaxed text-pretty">
+            Search live decisions ({autoRate} auto-resolved, {activeDecisionsCount === 0 ? "0" : escalatedCount} escalated), launch any of 6 DAG pipelines, or inspect deterministic CCEP attribution.
+          </p>
         </div>
 
-        {/* Next.js Docs / Vercel Command Search Bar */}
+        {/* Next.js Docs / Google Cloud Command Search Bar */}
         <div className="relative">
-          <div className="flex items-center gap-3 px-4 h-12 rounded-xl border border-slate-300 bg-slate-50/70 focus-within:bg-white focus-within:border-slate-900 focus-within:ring-2 focus-within:ring-slate-900/10 transition-all">
-            <Search className="w-4 h-4 text-slate-400 shrink-0" />
+          <div className="flex items-center gap-3 px-3.5 h-11 rounded-lg border border-slate-300 bg-slate-50 focus-within:bg-white focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/20 transition-colors">
+            <Search className="size-4 text-slate-500 shrink-0" />
             <input
               ref={inputRef}
               type="text"
@@ -235,7 +209,7 @@ export function HeroSplineSection({
               }}
               onKeyDown={handleKeyDown}
               placeholder="Search workflows, recent decisions, CI/MergeGate, or KB runbooks..."
-              className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 outline-none"
+              className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-500 outline-none"
               aria-label="Search workflows and live decisions"
             />
             {query && (
@@ -246,13 +220,13 @@ export function HeroSplineSection({
                   setQuery("");
                   inputRef.current?.focus();
                 }}
-                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70"
+                className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 cursor-pointer"
                 aria-label="Clear search"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="size-3.5" />
               </button>
             )}
-            <kbd className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono rounded-md bg-white border border-slate-200 text-slate-500 shrink-0">
+            <kbd className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono rounded bg-white border border-slate-200 text-slate-600 shrink-0">
               ⌘K
             </kbd>
           </div>
@@ -261,10 +235,10 @@ export function HeroSplineSection({
           {showDropdown && (
             <div
               onMouseDown={(e) => e.preventDefault()}
-              className="mt-2 rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden"
+              className="mt-2 rounded-lg border border-slate-200 bg-white shadow-elevated overflow-hidden"
             >
               {/* Filter Tabs */}
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 bg-slate-50/80">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-200 bg-slate-50">
                 <div className="flex flex-wrap items-center gap-1">
                   {(["All", "Pipelines", "AI Intelligence", "Platform Ops", "Decisions"] as CategoryFilter[]).map(
                     (tab) => (
@@ -275,7 +249,7 @@ export function HeroSplineSection({
                           setActiveFilter(tab);
                           setSelectedIndex(0);
                         }}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                           activeFilter === tab
                             ? "bg-slate-900 text-white"
                             : "text-slate-600 hover:bg-slate-200/60"
@@ -286,14 +260,14 @@ export function HeroSplineSection({
                     )
                   )}
                 </div>
-                <span className="text-[11px] font-mono text-slate-400 hidden sm:inline-flex items-center gap-1">
-                  <CornerDownLeft className="w-3 h-3" /> Enter to open · Esc to close
+                <span className="text-[11px] font-mono text-slate-600 hidden sm:inline-flex items-center gap-1">
+                  <CornerDownLeft className="size-3" /> Enter to open · Esc to close
                 </span>
               </div>
 
               <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
                 {matchingCommands.length === 0 && matchingDecisions.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-500">
+                  <div className="p-6 text-center text-xs text-slate-600">
                     No matching workflows or decisions for &ldquo;{query}&rdquo;.
                   </div>
                 ) : (
@@ -311,19 +285,19 @@ export function HeroSplineSection({
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 text-slate-700">
-                              <Icon className="w-3.5 h-3.5" />
+                            <div className="size-7 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 text-slate-700">
+                              <Icon className="size-3.5" />
                             </div>
                             <div className="min-w-0">
                               <p className="font-semibold text-slate-900 truncate">{cmd.label}</p>
-                              <p className="text-[11px] text-slate-500 truncate">{cmd.desc}</p>
+                              <p className="text-[11px] text-slate-600 truncate">{cmd.desc}</p>
                             </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                            <span className="text-[10px] font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
                               {cmd.category}
                             </span>
-                            <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                            <ArrowRight className="size-3.5 text-slate-500" />
                           </div>
                         </Link>
                       );
@@ -343,14 +317,14 @@ export function HeroSplineSection({
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
-                              <Terminal className="w-3.5 h-3.5" />
+                            <div className="size-7 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
+                              <Terminal className="size-3.5" />
                             </div>
                             <div className="min-w-0">
                               <p className="font-semibold text-slate-900 truncate">
                                 {dec.ticket?.title || `Decision #${dec.id.slice(0, 8)}`}
                               </p>
-                              <p className="text-[11px] font-mono text-slate-500">
+                              <p className="text-[11px] font-mono text-slate-600">
                                 CCEP {dec.ccepScore.toFixed(3)} · {dec.decision}
                               </p>
                             </div>
@@ -369,7 +343,7 @@ export function HeroSplineSection({
 
           {/* Clean Quick Jump Links */}
           <div className="flex flex-wrap items-center gap-2 mt-3">
-            <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wider mr-1">
+            <span className="text-[11px] font-mono text-slate-600 uppercase tracking-wider me-1">
               Quick jump:
             </span>
             {QUICK_ROUTES.map((item) => {
@@ -378,9 +352,9 @@ export function HeroSplineSection({
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 transition-colors whitespace-nowrap"
                 >
-                  <Icon className="w-3.5 h-3.5 text-slate-500" />
+                  <Icon className="size-3.5 text-slate-600" />
                   {item.label}
                 </Link>
               );
@@ -390,4 +364,8 @@ export function HeroSplineSection({
       </div>
     </section>
   );
+}
+
+function apiLabelSafe(latency: string) {
+  return latency === "offline" ? "API offline" : `${latency} latency`;
 }

@@ -48,25 +48,24 @@ const config: Config = {
         "2xl": "calc(var(--radius) + 8px)",
       },
       boxShadow: {
-        "subtle": "0 1px 2px rgba(0, 0, 0, 0.04), 0 0 0 1px rgba(0, 0, 0, 0.05)",
-        "card": "0 1px 3px rgba(0, 0, 0, 0.03), 0 6px 16px -2px rgba(0, 0, 0, 0.05), 0 0 0 1px rgba(0, 0, 0, 0.06)",
-        "elevated": "0 4px 6px -1px rgba(0, 0, 0, 0.04), 0 12px 28px -4px rgba(0, 0, 0, 0.07), 0 0 0 1px rgba(0, 0, 0, 0.06)",
+        "xs": "0 1px 2px rgba(15, 23, 42, 0.04)",
+        "subtle": "0 1px 2px rgba(15, 23, 42, 0.04), 0 0 0 1px rgba(15, 23, 42, 0.04)",
+        "card": "0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04)",
+        "elevated": "0 4px 12px rgba(15, 23, 42, 0.07), 0 1px 3px rgba(15, 23, 42, 0.04)",
       },
       fontFamily: {
-        sans: ["Inter", "system-ui", "sans-serif"],
-        display: ["Plus Jakarta Sans", "Inter", "system-ui", "sans-serif"],
-        mono: ["JetBrains Mono", "SF Mono", "monospace"],
+        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
+        display: ["var(--font-sans)", "system-ui", "sans-serif"],
+        mono: ["var(--font-mono)", "ui-monospace", "monospace"],
       },
       transitionTimingFunction: {
-        "spring": "cubic-bezier(0.32, 0.72, 0, 1)",
         "out-expo": "cubic-bezier(0.16, 1, 0.3, 1)",
       },
       animation: {
-        "fade-in":      "fadeIn 0.4s cubic-bezier(0.32, 0.72, 0, 1)",
-        "slide-up":     "slideUp 0.35s cubic-bezier(0.32, 0.72, 0, 1)",
-        "scale-in":     "scaleIn 0.3s cubic-bezier(0.32, 0.72, 0, 1)",
-        "shimmer":      "shimmerSlide 2s ease-in-out infinite",
-        "spotlight":    "spotlight 2s ease 0.75s 1 forwards",
+        "fade-in":      "fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1)",
+        "slide-up":     "slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1)",
+        "scale-in":     "scaleIn 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
+        "shimmer":      "shimmerSlide 1.8s ease-in-out infinite",
       },
       keyframes: {
         fadeIn: {

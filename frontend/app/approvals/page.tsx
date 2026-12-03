@@ -182,7 +182,7 @@ export default function ApprovalsPage() {
                     { label: "Model Confidence", key: "modelConfidenceContribution", color: "bg-primary" },
                     { label: "Historical Error Rate", key: "historicalErrorRateContribution", color: "bg-amber-400" },
                     { label: "Guardrail Flags", key: "guardrailFlagsContribution", color: "bg-red-400" },
-                    { label: "Action Reversibility", key: "actionReversibilityContribution", color: "bg-violet-500" },
+                    { label: "Action Reversibility", key: "actionReversibilityContribution", color: "bg-amber-600" },
                   ].map(({ label, key, color }) => {
                     const val = (breakdown as Record<string, number>)[key] ?? 0;
                     const pct = selected.ccepScore > 0 ? (val / selected.ccepScore) * 100 : 0;

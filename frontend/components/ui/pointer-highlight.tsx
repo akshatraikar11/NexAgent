@@ -67,7 +67,7 @@ export function PointerHighlight({
 
   return (
     <span
-      className={cn("relative inline-block px-2 py-0.5 mt-1", containerClassName)}
+      className={cn("relative inline-block px-1.5 py-0.5", containerClassName)}
       ref={containerRef}
     >
       <span className="relative z-10">{children}</span>
@@ -75,13 +75,13 @@ export function PointerHighlight({
         <motion.span
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-0"
-          initial={{ opacity: 0, scale: 0.95 }}
+          initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.45, ease: "easeOut" }}
+          transition={{ duration: 0.35, ease: "easeOut" }}
         >
           <motion.span
             className={cn(
-              "block absolute inset-0 rounded-lg border border-slate-300 bg-slate-100/80",
+              "block absolute inset-0 rounded-lg border border-blue-200 bg-blue-50/80",
               rectangleClassName
             )}
             initial={{ width: 0, height: 0 }}
@@ -90,25 +90,25 @@ export function PointerHighlight({
               height: dimensions.height,
             }}
             viewport={{ once: true }}
-            transition={{ duration: 0.9, ease: "easeInOut" }}
+            transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
           />
           <motion.span
             className="pointer-events-none absolute block"
             initial={{ opacity: 0 }}
             whileInView={{
               opacity: 1,
-              x: dimensions.width + 4,
-              y: dimensions.height + 4,
+              x: dimensions.width + 6,
+              y: Math.max(0, dimensions.height - 14),
             }}
             viewport={{ once: true }}
             style={{ rotate: -90 }}
             transition={{
-              opacity: { duration: 0.15, ease: "easeInOut" },
-              duration: 0.9,
-              ease: "easeInOut",
+              opacity: { duration: 0.15, ease: "easeOut" },
+              duration: 0.65,
+              ease: [0.16, 1, 0.3, 1],
             }}
           >
-            <PointerCursor className={cn("h-5 w-5 text-slate-700", pointerClassName)} />
+            <PointerCursor className={cn("size-4 text-blue-600", pointerClassName)} />
           </motion.span>
         </motion.span>
       )}

@@ -122,7 +122,7 @@ export default function IncidentsPage() {
             ) : (
               <div className="space-y-2 p-2.5 rounded-lg border border-amber-500/30 bg-amber-500/5">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800">
                     <AlertTriangle size={12} />
                     <span>Quick Production Templates:</span>
                   </div>

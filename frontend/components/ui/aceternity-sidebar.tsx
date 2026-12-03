@@ -67,14 +67,14 @@ export function AceternitySidebarBody({
     <motion.aside
       className={cn(
         "flex flex-col sidebar-light shrink-0 z-20 select-none overflow-hidden",
-        forceExpanded ? "h-full" : "h-screen sticky top-0",
+        forceExpanded ? "h-full" : "h-[100dvh] sticky top-0",
         className
       )}
       initial={false}
       animate={{
         width: animate ? (isExpanded ? "256px" : "72px") : "256px",
       }}
-      transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
       onMouseEnter={() => {
         if (!forceExpanded && !pinned) setOpen(true);
       }}
@@ -115,7 +115,7 @@ export function AceternitySidebarLink({
       onClick={onClick}
       title={!isExpanded ? link.label : undefined}
       className={cn(
-        "flex items-center h-9 rounded-xl text-xs font-medium border border-transparent transition-all duration-150 group/sidebar",
+        "flex items-center h-10 rounded-lg text-xs font-medium border border-transparent transition-colors duration-150 group/sidebar focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600",
         isExpanded ? "justify-start gap-3 px-3" : "justify-center px-0",
         active
           ? "nav-active-bar font-semibold"
@@ -126,20 +126,11 @@ export function AceternitySidebarLink({
     >
       <span className="shrink-0 flex items-center justify-center">{link.icon}</span>
 
-      <motion.span
-        initial={false}
-        animate={{
-          width: isExpanded ? "auto" : 0,
-          opacity: isExpanded ? 1 : 0,
-        }}
-        transition={{ duration: 0.16, ease: "easeOut" }}
-        className={cn(
-          "whitespace-pre overflow-hidden truncate inline-block !p-0 !m-0 transition-transform duration-150",
-          isExpanded && "group-hover/sidebar:translate-x-1"
-        )}
-      >
-        {link.label}
-      </motion.span>
+      {isExpanded && (
+        <span className="whitespace-nowrap truncate inline-block">
+          {link.label}
+        </span>
+      )}
     </Link>
   );
 }

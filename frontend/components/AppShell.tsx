@@ -43,8 +43,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-900 relative">
-      <div className="flex min-h-screen relative z-10">
+    <div className="min-h-[100dvh] bg-[#f8fafc] text-slate-900 relative">
+      <div className="flex min-h-[100dvh] relative z-10">
         {/* Desktop sidebar */}
         <Sidebar />
 
@@ -52,7 +52,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {mobileOpen && (
           <>
             <div
-              className="fixed inset-0 bg-black/30 backdrop-blur-sm z-40 md:hidden transition-opacity duration-200"
+              className="fixed inset-0 bg-slate-900/30 backdrop-blur-sm z-40 md:hidden transition-opacity duration-200"
               onClick={() => setMobileOpen(false)}
               aria-hidden="true"
             />
@@ -66,15 +66,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Header
             mobileMenuButton={
               <button
+                type="button"
                 onClick={() => setMobileOpen(true)}
-                className="md:hidden p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors mr-1"
+                className="md:hidden inline-flex items-center justify-center size-11 rounded-lg text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
                 aria-label="Open navigation"
               >
                 <Menu size={18} />
               </button>
             }
           />
-          <main className="flex-1 p-4 md:p-6 lg:p-8 w-full overflow-auto">
+          <main className="flex-1 p-4 md:p-6 lg:p-8 w-full min-w-0">
             <ErrorBoundary>
               {children}
             </ErrorBoundary>

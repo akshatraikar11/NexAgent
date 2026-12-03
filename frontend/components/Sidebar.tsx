@@ -2,7 +2,6 @@
 
 import { useRef, useLayoutEffect, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { motion } from "framer-motion";
 import {
   LayoutDashboard, Home, Ticket, AlertTriangle, BookOpen,
   ClipboardList, ScrollText, Settings, BarChart3, Sliders, LogOut,
@@ -122,33 +121,31 @@ function SidebarInner({
       className={forceExpanded ? "flex" : "hidden md:flex"}
     >
       {/* Brand Header */}
-      <div className={cn("py-5 border-b border-slate-200/80 shrink-0", isExpanded ? "px-4" : "px-3")}>
+      <div className={cn("py-4 border-b border-slate-200 shrink-0", isExpanded ? "px-4" : "px-3")}>
         <div className={cn("flex items-center", isExpanded ? "justify-between" : "justify-center")}>
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-slate-900 flex items-center justify-center shadow-sm shrink-0">
-              <span className="text-white font-bold text-xs tracking-wider font-display">NX</span>
+          <div className={cn("flex items-center min-w-0", isExpanded && "gap-3")}>
+            <div className="size-9 rounded-lg bg-slate-900 flex items-center justify-center shrink-0">
+              <span className="text-white font-bold text-xs tracking-wider">NX</span>
             </div>
 
-            <motion.div
-              initial={false}
-              animate={{ width: isExpanded ? "auto" : 0, opacity: isExpanded ? 1 : 0 }}
-              transition={{ duration: 0.16, ease: "easeOut" }}
-              className="overflow-hidden whitespace-nowrap"
-            >
-              <div className="flex items-center gap-1.5">
-                <p className="font-display font-bold text-sm text-slate-900 tracking-tight">NexAgent</p>
-                <span className="px-1.5 py-0.2 text-[9px] font-semibold tracking-wider rounded bg-slate-100 text-slate-700 border border-slate-200">
-                  AI OPS
-                </span>
+            {isExpanded && (
+              <div className="min-w-0 whitespace-nowrap">
+                <div className="flex items-center gap-1.5">
+                  <p className="font-bold text-sm text-slate-900 tracking-tight">NexAgent</p>
+                  <span className="px-1.5 py-0.5 text-[9px] font-semibold tracking-wider rounded bg-blue-50 text-blue-700 border border-blue-200">
+                    AI OPS
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-600 font-mono">CCEP Core v2.4</p>
               </div>
-              <p className="text-[10px] text-slate-500 font-mono">CCEP Core v2.4</p>
-            </motion.div>
+            )}
           </div>
 
           {onClose ? (
             <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition-colors md:hidden shrink-0"
+              className="inline-flex items-center justify-center size-10 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors md:hidden shrink-0 cursor-pointer"
               aria-label="Close navigation"
             >
               <X size={16} />
@@ -159,10 +156,10 @@ function SidebarInner({
                 type="button"
                 onClick={() => setPinned((p) => !p)}
                 className={cn(
-                  "p-1.5 rounded-lg transition-colors shrink-0",
+                  "inline-flex items-center justify-center size-9 rounded-lg transition-colors shrink-0 cursor-pointer",
                   pinned
                     ? "text-slate-900 bg-slate-100 hover:bg-slate-200"
-                    : "text-slate-400 hover:text-slate-900 hover:bg-slate-100"
+                    : "text-slate-500 hover:text-slate-900 hover:bg-slate-100"
                 )}
                 title={pinned ? "Collapse on hover-out" : "Pin sidebar open"}
                 aria-label={pinned ? "Unpin sidebar" : "Pin sidebar"}
@@ -271,9 +268,11 @@ function SidebarInner({
             </div>
             {isExpanded && (
               <button
+                type="button"
                 onClick={logout}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0"
+                className="inline-flex items-center justify-center size-9 rounded-lg text-slate-700 hover:text-rose-700 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
                 title="Logout"
+                aria-label="Logout"
               >
                 <LogOut size={14} />
               </button>

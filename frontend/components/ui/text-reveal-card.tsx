@@ -74,13 +74,13 @@ export function TextRevealCard({
         if (e.touches[0]) handlePointerUpdate(e.touches[0].clientX);
       }}
       className={cn(
-        "bg-white border border-slate-200 w-full rounded-2xl p-6 md:p-8 relative overflow-hidden shadow-subtle select-none",
+        "light-card w-full rounded-xl p-5 md:p-6 relative overflow-hidden select-none",
         className
       )}
     >
       {children}
 
-      <div className="h-24 md:h-28 relative flex items-center overflow-hidden mt-3 rounded-xl border border-slate-200 bg-slate-50 px-5">
+      <div className="min-h-[4.25rem] sm:min-h-[4.75rem] py-3 relative flex items-center overflow-hidden mt-3 rounded-lg border border-slate-200 bg-slate-50 px-4 sm:px-5">
         {/* Revealed Solid Contrast Layer */}
         <motion.div
           style={{ width: "100%" }}
@@ -88,10 +88,10 @@ export function TextRevealCard({
             opacity: widthPercentage > 0 ? 1 : 0,
             clipPath: `inset(0 ${100 - widthPercentage}% 0 0)`,
           }}
-          transition={isMouseOver ? { duration: 0 } : { duration: 0.35 }}
-          className="absolute inset-0 bg-slate-900 z-20 will-change-transform flex items-center px-5"
+          transition={isMouseOver ? { duration: 0 } : { duration: 0.25 }}
+          className="absolute inset-0 bg-slate-900 z-20 will-change-transform flex items-center px-4 sm:px-5"
         >
-          <p className="text-lg sm:text-2xl md:text-3xl font-bold font-display text-white leading-tight">
+          <p className="text-sm sm:text-lg md:text-xl font-bold text-white leading-snug">
             {revealText}
           </p>
         </motion.div>
@@ -102,13 +102,13 @@ export function TextRevealCard({
             left: `${widthPercentage}%`,
             opacity: widthPercentage > 0 ? 1 : 0,
           }}
-          transition={isMouseOver ? { duration: 0 } : { duration: 0.35 }}
-          className="h-full w-[2px] bg-slate-900 absolute top-0 bottom-0 z-30 will-change-transform"
+          transition={isMouseOver ? { duration: 0 } : { duration: 0.25 }}
+          className="h-full w-[2px] bg-blue-600 absolute top-0 bottom-0 z-30 will-change-transform"
         />
 
-        {/* Default Unhovered Text */}
-        <div className="relative z-10">
-          <p className="text-lg sm:text-2xl md:text-3xl font-bold font-display text-slate-400 leading-tight">
+        {/* Default Unhovered Text (>= 5.7:1 WCAG AA) */}
+        <div className="relative z-10 min-w-0">
+          <p className="text-sm sm:text-lg md:text-xl font-bold text-slate-700 leading-snug">
             {text}
           </p>
         </div>
@@ -125,7 +125,7 @@ export function TextRevealCardTitle({
   className?: string;
 }) {
   return (
-    <h2 className={cn("text-slate-900 text-base md:text-lg font-bold font-display mb-1", className)}>
+    <h2 className={cn("text-slate-900 text-sm md:text-base font-semibold mb-1", className)}>
       {children}
     </h2>
   );
@@ -139,7 +139,7 @@ export function TextRevealCardDescription({
   className?: string;
 }) {
   return (
-    <p className={cn("text-slate-500 text-xs md:text-sm max-w-3xl leading-relaxed", className)}>
+    <p className={cn("text-slate-600 text-xs md:text-sm max-w-3xl leading-relaxed", className)}>
       {children}
     </p>
   );

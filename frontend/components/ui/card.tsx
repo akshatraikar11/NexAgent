@@ -6,7 +6,7 @@ const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElemen
     <div
       ref={ref}
       className={cn(
-        "light-card rounded-2xl p-6 transition-all duration-200",
+        "light-card rounded-xl p-6",
         className
       )}
       {...props}
@@ -39,7 +39,7 @@ const CardDescription = React.forwardRef<HTMLParagraphElement, React.HTMLAttribu
   ({ className, ...props }, ref) => (
     <p
       ref={ref}
-      className={cn("text-xs text-slate-500 leading-relaxed font-sans", className)}
+      className={cn("text-xs text-slate-600 leading-relaxed font-sans", className)}
       {...props}
     />
   )

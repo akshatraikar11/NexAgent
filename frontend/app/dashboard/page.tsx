@@ -96,24 +96,24 @@ export default function DashboardPage() {
         {/* Metric strip */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 stagger-in">
           {[
-            { label: "Total Decisions", value: decisions.length, color: "text-primary" },
-            { label: "Auto Resolved", value: autoResolved, color: "text-emerald-600" },
-            { label: "Escalated", value: escalated, color: "text-amber-600" },
-            { label: "Categories", value: categories.length, color: "text-violet-600" },
+            { label: "Total Decisions", value: decisions.length, color: "text-slate-900" },
+            { label: "Auto Resolved", value: autoResolved, color: "text-emerald-700" },
+            { label: "Escalated", value: escalated, color: "text-amber-700" },
+            { label: "Categories", value: categories.length, color: "text-blue-700" },
             {
               label: "Shadow Agreement",
               value: shadowAgreement?.hasData && shadowAgreement.agreementRate !== null
                 ? `${shadowAgreement.agreementRate}%`
                 : "No data yet",
               sub: shadowAgreement?.hasData ? `${shadowAgreement.totalShadowDecisions} shadow runs` : "Pending shadow run",
-              color: "text-cyan-600",
+              color: "text-blue-700",
             },
           ].map((m) => (
             <Card key={m.label} className="light-card-elevated">
               <CardContent className="pt-2">
-                <p className={`text-2xl font-bold font-display ${m.color} metric-glow`}>{loading ? "…" : m.value}</p>
-                <p className="text-xs text-muted-foreground mt-1">{m.label}</p>
-                {m.sub && <p className="text-[10px] text-muted-foreground/70">{m.sub}</p>}
+                <p className={`text-2xl font-bold tabular-nums ${m.color}`}>{loading ? "…" : m.value}</p>
+                <p className="text-xs text-slate-600 mt-1">{m.label}</p>
+                {m.sub && <p className="text-[10px] text-slate-600">{m.sub}</p>}
               </CardContent>
             </Card>
           ))}
@@ -125,32 +125,32 @@ export default function DashboardPage() {
             <div>
               <CardTitle className="text-base flex items-center gap-2">
                 <span>Shadow Mode Telemetry</span>
-                <Badge variant="outline" className="text-cyan-500 border-cyan-500/30 text-xs">
+                <Badge variant="outline" className="text-blue-700 border-blue-200 bg-white text-xs">
                   {shadowAgreement?.hasData ? "Active" : "Awaiting Data"}
                 </Badge>
               </CardTitle>
-              <p className="text-xs text-muted-foreground mt-1">
+              <p className="text-xs text-slate-600 mt-1">
                 Evaluates counterfactual CCEP recommendations vs human outcomes with zero external side effects.
               </p>
             </div>
             <div className="text-right">
-              <span className="text-2xl font-bold font-display text-cyan-500">
+              <span className="text-2xl font-bold text-blue-700 tabular-nums">
                 {shadowAgreement?.hasData && shadowAgreement.agreementRate !== null
                   ? `${shadowAgreement.agreementRate}%`
                   : "—"}
               </span>
-              <p className="text-[11px] text-muted-foreground">Historical Agreement</p>
+              <p className="text-[11px] text-slate-600">Historical Agreement</p>
             </div>
           </CardHeader>
           <CardContent>
             {shadowAgreement?.hasData ? (
-              <div className="flex gap-6 text-xs text-muted-foreground pt-1">
-                <div>Total Shadow Decisions: <span className="font-semibold text-foreground">{shadowAgreement.totalShadowDecisions}</span></div>
-                <div>Human Agreement Count: <span className="font-semibold text-foreground">{shadowAgreement.agreedCount}</span></div>
-                <div>Status: <span className="text-emerald-500 font-semibold">Live Telemetry Active</span></div>
+              <div className="flex flex-wrap gap-6 text-xs text-slate-600 pt-1">
+                <div>Total Shadow Decisions: <span className="font-semibold text-slate-900 tabular-nums">{shadowAgreement.totalShadowDecisions}</span></div>
+                <div>Human Agreement Count: <span className="font-semibold text-slate-900 tabular-nums">{shadowAgreement.agreedCount}</span></div>
+                <div>Status: <span className="text-emerald-700 font-semibold">Live Telemetry Active</span></div>
               </div>
             ) : (
-              <p className="text-xs text-muted-foreground italic">
+              <p className="text-xs text-slate-600 italic">
                 No shadow mode decisions recorded yet. Run a pipeline in shadow mode (EXECUTION_MODE=shadow) to record side-effect-free evaluation telemetry.
               </p>
             )}
@@ -164,8 +164,8 @@ export default function DashboardPage() {
             <CardContent>
               {pieData.length === 0 ? (
                 <div className="text-center py-10 space-y-2">
-                  <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center mx-auto">
-                    <span className="text-primary/50 text-lg">◐</span>
+                  <div className="size-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto">
+                    <BarChart3 size={18} className="text-slate-600" />
                   </div>
                   <p className="text-sm text-muted-foreground">No decisions yet</p>
                 </div>
