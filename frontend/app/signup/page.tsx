@@ -10,6 +10,7 @@ import {
   LabelInputContainer,
   BottomGradient,
 } from "@/components/ui/aceternity-form";
+import { BrandLogo } from "@/components/BrandLogo";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 
 export default function SignupPage() {
@@ -45,9 +46,7 @@ export default function SignupPage() {
     <div className="min-h-screen flex items-center justify-center p-4 bg-[#f8fafc]">
       <div className="max-w-md w-full mx-auto rounded-2xl p-6 md:p-8 shadow-elevated bg-white border border-slate-200 animate-scale-in">
         <div className="flex items-center gap-3 mb-2">
-          <div className="w-10 h-10 rounded-xl bg-slate-900 flex items-center justify-center shadow-subtle">
-            <span className="text-white font-bold text-lg font-display">N</span>
-          </div>
+          <BrandLogo size={40} />
           <div>
             <h2 className="font-bold text-xl text-slate-900 font-display">Welcome to NexAgent</h2>
             <p className="text-slate-500 text-xs mt-0.5">

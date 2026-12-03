@@ -226,9 +226,6 @@ export function HeroSplineSection({
                 <X className="size-3.5" />
               </button>
             )}
-            <kbd className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono rounded bg-white border border-slate-200 text-slate-600 shrink-0">
-              ⌘K
-            </kbd>
           </div>
 
           {/* Search Scope Tabs & Results Panel */}

@@ -8,6 +8,7 @@ import { StatefulButton } from "@/components/ui/stateful-button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
+import { BrandLogo } from "@/components/BrandLogo";
 import { CheckCircle, ChevronRight, ChevronLeft, Ticket, Clock, Sliders } from "lucide-react";
 
 // ── Step definitions ───────────────────────────────────────────────────────────
@@ -182,9 +183,7 @@ export default function OnboardingPage() {
       <div className="w-full max-w-2xl space-y-6 animate-slide-up">
         {/* Brand */}
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-slate-900 flex items-center justify-center shadow-subtle">
-            <span className="text-white font-bold text-base">N</span>
-          </div>
+          <BrandLogo size={40} />
           <div>
             <p className="font-bold text-foreground">NexAgent Setup</p>
             <p className="text-xs text-muted-foreground">Configure your workspace in 3 steps</p>

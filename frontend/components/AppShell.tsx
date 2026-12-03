@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth-context";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { BrandLogo } from "./BrandLogo";
 import { Menu } from "lucide-react";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -21,9 +22,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#f8fafc]">
         <div className="flex flex-col items-center gap-4 p-8 rounded-2xl bg-white border border-slate-200/80 shadow-card">
-          <div className="w-12 h-12 rounded-xl bg-slate-900 flex items-center justify-center shadow-sm">
-            <span className="text-white font-bold text-base font-display">NX</span>
-          </div>
+          <BrandLogo size={48} />
           <div className="text-center space-y-1">
             <p className="text-sm font-bold text-slate-900 font-display">NexAgent Platform</p>
             <p className="text-xs text-slate-500 font-mono">Initializing CCEP Sentinel…</p>

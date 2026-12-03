@@ -6,16 +6,16 @@ import {
   LayoutDashboard, Home, Ticket, AlertTriangle, BookOpen,
   ClipboardList, ScrollText, Settings, BarChart3, Sliders, LogOut,
   GitBranch, GitMerge, Rocket, Clock, Link2, LineChart, X,
-  Brain, SlidersHorizontal, Pin, PinOff
+  Brain, SlidersHorizontal
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import { api, type HealthStatus } from "@/lib/api";
+import { BrandLogo } from "@/components/BrandLogo";
 import {
   AceternitySidebarProvider,
   AceternitySidebarBody,
   AceternitySidebarLink,
-  useAceternitySidebar,
 } from "@/components/ui/aceternity-sidebar";
 
 type NavEntry =
@@ -46,24 +46,14 @@ const navEntries: NavEntry[] = [
   { href: "/onboarding",          label: "Setup Wizard",      icon: SlidersHorizontal },
 ];
 
-// Persistent module-level scroll position & pin state across route changes
+// Persistent module-level scroll position across route changes
 let savedSidebarScrollTop = 0;
-let savedSidebarPinned = false;
 
-function SidebarInner({
-  onClose,
-  pinned,
-  setPinned,
-}: {
-  onClose?: () => void;
-  pinned: boolean;
-  setPinned: React.Dispatch<React.SetStateAction<boolean>>;
-}) {
+function SidebarInner({ onClose }: { onClose?: () => void }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
-  const { open } = useAceternitySidebar();
   const forceExpanded = Boolean(onClose);
-  const isExpanded = forceExpanded || pinned || open;
+  const isExpanded = true;
 
   const navRef = useRef<HTMLElement>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -116,32 +106,28 @@ function SidebarInner({
 
   return (
     <AceternitySidebarBody
-      pinned={pinned}
+      pinned={true}
       forceExpanded={forceExpanded}
       className={forceExpanded ? "flex" : "hidden md:flex"}
     >
       {/* Brand Header */}
-      <div className={cn("py-4 border-b border-slate-200 shrink-0", isExpanded ? "px-4" : "px-3")}>
-        <div className={cn("flex items-center", isExpanded ? "justify-between" : "justify-center")}>
-          <div className={cn("flex items-center min-w-0", isExpanded && "gap-3")}>
-            <div className="size-9 rounded-lg bg-slate-900 flex items-center justify-center shrink-0">
-              <span className="text-white font-bold text-xs tracking-wider">NX</span>
-            </div>
+      <div className="py-4 px-4 border-b border-slate-200 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <BrandLogo size={36} />
 
-            {isExpanded && (
-              <div className="min-w-0 whitespace-nowrap">
-                <div className="flex items-center gap-1.5">
-                  <p className="font-bold text-sm text-slate-900 tracking-tight">NexAgent</p>
-                  <span className="px-1.5 py-0.5 text-[9px] font-semibold tracking-wider rounded bg-blue-50 text-blue-700 border border-blue-200">
-                    AI OPS
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-600 font-mono">CCEP Core v2.4</p>
+            <div className="min-w-0 whitespace-nowrap">
+              <div className="flex items-center gap-1.5">
+                <p className="font-bold text-sm text-slate-900 tracking-tight">NexAgent</p>
+                <span className="px-1.5 py-0.5 text-[9px] font-semibold tracking-wider rounded bg-blue-50 text-blue-700 border border-blue-200">
+                  AI OPS
+                </span>
               </div>
-            )}
+              <p className="text-[10px] text-slate-600 font-mono">CCEP Core v2.4</p>
+            </div>
           </div>
 
-          {onClose ? (
+          {onClose && (
             <button
               type="button"
               onClick={onClose}
@@ -150,23 +136,6 @@ function SidebarInner({
             >
               <X size={16} />
             </button>
-          ) : (
-            isExpanded && (
-              <button
-                type="button"
-                onClick={() => setPinned((p) => !p)}
-                className={cn(
-                  "inline-flex items-center justify-center size-9 rounded-lg transition-colors shrink-0 cursor-pointer",
-                  pinned
-                    ? "text-slate-900 bg-slate-100 hover:bg-slate-200"
-                    : "text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-                )}
-                title={pinned ? "Collapse on hover-out" : "Pin sidebar open"}
-                aria-label={pinned ? "Unpin sidebar" : "Pin sidebar"}
-              >
-                {pinned ? <PinOff size={14} /> : <Pin size={14} />}
-              </button>
-            )
           )}
         </div>
 
@@ -222,7 +191,7 @@ function SidebarInner({
             <AceternitySidebarLink
               key={navItem.href}
               active={active}
-              pinned={pinned}
+              pinned={true}
               forceExpanded={forceExpanded}
               onClick={onClose}
               link={{
@@ -285,19 +254,9 @@ function SidebarInner({
 }
 
 export function Sidebar({ onClose }: { onClose?: () => void }) {
-  const [pinned, setPinnedState] = useState(() => savedSidebarPinned);
-
-  const setPinned: React.Dispatch<React.SetStateAction<boolean>> = (next) => {
-    setPinnedState((prev) => {
-      const resolved = typeof next === "function" ? next(prev) : next;
-      savedSidebarPinned = resolved;
-      return resolved;
-    });
-  };
-
   return (
-    <AceternitySidebarProvider animate={!onClose}>
-      <SidebarInner onClose={onClose} pinned={pinned} setPinned={setPinned} />
+    <AceternitySidebarProvider open={true} animate={false}>
+      <SidebarInner onClose={onClose} />
     </AceternitySidebarProvider>
   );
 }

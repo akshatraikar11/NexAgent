@@ -11,6 +11,7 @@ import {
   LabelInputContainer,
   BottomGradient,
 } from "@/components/ui/aceternity-form";
+import { BrandLogo } from "@/components/BrandLogo";
 import { ArrowRight } from "lucide-react";
 
 const DEV_LOGIN_ENABLED = process.env.NEXT_PUBLIC_DEV_LOGIN === "true";
@@ -62,9 +63,7 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center p-4 bg-[#f8fafc]">
       <div className="max-w-md w-full mx-auto rounded-2xl p-6 md:p-8 shadow-elevated bg-white border border-slate-200 animate-scale-in">
         <div className="flex items-center gap-3 mb-2">
-          <div className="w-10 h-10 rounded-xl bg-slate-900 flex items-center justify-center shadow-subtle">
-            <span className="text-white font-bold text-lg font-display">N</span>
-          </div>
+          <BrandLogo size={40} />
           <div>
             <h2 className="text-xl font-bold text-slate-900 font-display">Welcome back</h2>
             <p className="text-xs text-slate-500 mt-0.5">Sign in to NexAgent CCEP Platform</p>

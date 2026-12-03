@@ -2,7 +2,6 @@
 
 import React, { useState, createContext, useContext } from "react";
 import Link, { type LinkProps } from "next/link";
-import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 export interface AceternityNavLink {
@@ -51,7 +50,6 @@ export function AceternitySidebarProvider({
 
 export function AceternitySidebarBody({
   className,
-  pinned = false,
   forceExpanded = false,
   children,
 }: {
@@ -60,30 +58,16 @@ export function AceternitySidebarBody({
   forceExpanded?: boolean;
   children?: React.ReactNode;
 }) {
-  const { open, setOpen, animate } = useAceternitySidebar();
-  const isExpanded = forceExpanded || pinned || open;
-
   return (
-    <motion.aside
+    <aside
       className={cn(
-        "flex flex-col sidebar-light shrink-0 z-20 select-none overflow-hidden",
+        "flex flex-col sidebar-light w-64 shrink-0 z-20 select-none overflow-hidden",
         forceExpanded ? "h-full" : "h-[100dvh] sticky top-0",
         className
       )}
-      initial={false}
-      animate={{
-        width: animate ? (isExpanded ? "256px" : "72px") : "256px",
-      }}
-      transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
-      onMouseEnter={() => {
-        if (!forceExpanded && !pinned) setOpen(true);
-      }}
-      onMouseLeave={() => {
-        if (!forceExpanded && !pinned) setOpen(false);
-      }}
     >
       {children}
-    </motion.aside>
+    </aside>
   );
 }
 

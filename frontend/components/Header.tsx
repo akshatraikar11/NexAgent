@@ -41,10 +41,6 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
   const [unread, setUnread] = useState(0);
   const [scrolled, setScrolled] = useState(false);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
-  const [modeBadge, setModeBadge] = useState<{ label: string; style: string }>({
-    label: "CHECKING",
-    style: "bg-slate-100 text-slate-600 border-slate-200",
-  });
 
   // Search Palette State
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
@@ -59,23 +55,15 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
   const notifRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Measure actual API latency & operating mode from /health
+  // Measure actual API latency from /health
   const pingHealth = useCallback(async () => {
     try {
       const t0 = performance.now();
-      const h = await api.health();
+      await api.health();
       const duration = Math.max(1, Math.round(performance.now() - t0));
       setLatencyMs(duration);
-      if (h.mockMode) {
-        setModeBadge({ label: "MOCK", style: "bg-amber-50 text-amber-700 border-amber-200" });
-      } else if (h.executionMode === "shadow") {
-        setModeBadge({ label: "SHADOW", style: "bg-indigo-50 text-indigo-700 border-indigo-200" });
-      } else {
-        setModeBadge({ label: "AUTO", style: "bg-emerald-50 text-emerald-700 border-emerald-200" });
-      }
     } catch {
       setLatencyMs(null);
-      setModeBadge({ label: "OFFLINE", style: "bg-rose-50 text-rose-700 border-rose-200" });
     }
   }, []);
 
@@ -204,16 +192,13 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="text-sm sm:text-base font-semibold text-slate-900 tracking-tight truncate">{page.title}</h1>
-              <span className={`hidden sm:inline-flex items-center px-2 py-0.5 text-[10px] font-mono rounded-full border font-semibold whitespace-nowrap shrink-0 ${modeBadge.style}`}>
-                {modeBadge.label}
-              </span>
             </div>
             <p className="text-xs text-slate-600 hidden sm:block truncate">{page.sub}</p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* Quick Search Button (Opens Cmd+K Palette) */}
+          {/* Quick Search Button (Opens Global Search Modal) */}
           <button
             type="button"
             onClick={() => setIsPaletteOpen(true)}
@@ -221,9 +206,6 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
           >
             <Search size={14} className="text-slate-500 group-hover:text-slate-700 transition-colors shrink-0" />
             <span className="text-xs font-medium">Search workflows &amp; logs...</span>
-            <kbd className="ms-1.5 px-1.5 py-0.5 text-[10px] font-mono rounded bg-white border border-slate-200 text-slate-600">
-              ⌘K
-            </kbd>
           </button>
 
           {/* Live API Latency Indicator */}
@@ -377,7 +359,7 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
         </div>
       </header>
 
-      {/* ⌘K Command Palette Modal */}
+      {/* Global Command Palette Modal */}
       {isPaletteOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in">
           <div
