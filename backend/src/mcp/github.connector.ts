@@ -266,7 +266,7 @@ export class GitHubMCPConnector {
           headSha: pr.head.sha,
         };
       } catch (err) {
-        logger.warn({ err }, '[MCP-GITHUB] Real HTTP PR failed, falling back');
+        logger.warn({ err, tokenPrefix: this.ghToken?.slice(0, 10), repo: this.ghRepo }, '[MCP-GITHUB] Real HTTP PR failed, falling back');
       }
     }
     await this.ensureConnected();
