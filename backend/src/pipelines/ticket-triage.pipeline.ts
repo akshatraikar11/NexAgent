@@ -14,6 +14,7 @@ import { assessCmdbBlastRadius } from '../ccep/cmdb.js';
 import { sseManager } from '../sse/manager.js';
 import { makeGuardrailStep } from './shared/guardrail-step.js';
 import { makeCcepEvaluateStep } from './shared/ccep-step.js';
+import { getCcepThreshold } from '../ccep/constants.js';
 import { recordDecision } from './shared/record-decision.js';
 import { callTargetMcpTool } from '../target-sandbox/target-mcp-server.js';
 import type { TargetTicket } from '../target-sandbox/target-state.service.js';
@@ -216,6 +217,13 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
         reversibility: actionReversibilityWeight,
         categoryName: ctx.category || 'IT_SUPPORT',
       };
+    },
+    postEvaluate: (ctx, scoreResult) => {
+      const categoryThreshold = getCcepThreshold(ctx.category);
+      if (categoryThreshold < scoreResult.threshold && scoreResult.ccepScore < categoryThreshold) {
+        return { decision: 'AUTO_RESOLVE' as const };
+      }
+      return {};
     },
   }),
   {

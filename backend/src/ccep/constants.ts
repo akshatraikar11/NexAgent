@@ -37,6 +37,24 @@
  */
 export const DEFAULT_CCEP_THRESHOLD = 0.32;
 
+/**
+ * Per-category CCEP thresholds.
+ * Lower thresholds for reversible, low-blast-radius actions (IT tickets).
+ * Keep 0.32 for incidents, merges, and deploys where mistakes are costly.
+ */
+export const CATEGORY_CCEP_THRESHOLDS: Record<string, number> = {
+  IT_SUPPORT:    0.26, // password resets, access requests — easily reversible
+  GENERAL:       0.27, // generic low-risk support tickets
+  INCIDENT:      0.32, // keep strict — production incidents
+  MERGEGATE:     0.32, // keep strict — code merges
+  BUILD_DEPLOY:  0.32, // keep strict — deployments
+};
+
+export function getCcepThreshold(category?: string): number {
+  if (!category) return DEFAULT_CCEP_THRESHOLD;
+  return CATEGORY_CCEP_THRESHOLDS[category.toUpperCase()] ?? DEFAULT_CCEP_THRESHOLD;
+}
+
 export const DEFAULT_REVERSIBILITY_MAP: Record<string, number> = {
   slack_notification: 0.1,
   jira_comment: 0.3,

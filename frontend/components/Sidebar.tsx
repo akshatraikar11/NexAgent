@@ -4,9 +4,8 @@ import { useRef, useLayoutEffect } from "react";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Home, Ticket, AlertTriangle, BookOpen,
-  ClipboardList, ScrollText, Settings, BarChart3, Sliders, LogOut,
-  GitBranch, GitMerge, Rocket, Clock, Link2, LineChart, X,
-  Brain, Network, Store
+  ClipboardList, ScrollText, Settings, BarChart3, LogOut,
+  GitBranch, GitMerge, Rocket, X
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
@@ -24,26 +23,19 @@ type NavEntry =
 const navEntries: NavEntry[] = [
   { href: "/",                    label: "Overview",          icon: Home },
   { href: "/dashboard",           label: "Dashboard",         icon: LayoutDashboard },
-  { href: "/workflows",           label: "Value Stream Map",  icon: Network },
-  { href: "/customer-site",       label: "Live Customer App", icon: Store },
-  { separator: "Incident Triage" },
+  { separator: "Pipelines" },
   { href: "/triage",              label: "Ticket Triage",     icon: Ticket },
-  { href: "/incidents",           label: "Live Incidents",    icon: AlertTriangle },
-  { href: "/ci",                  label: "CI Pipeline",       icon: GitBranch },
+  { href: "/incidents",           label: "Incident Response", icon: AlertTriangle },
+  { href: "/ci",                  label: "CI Triage",         icon: GitBranch },
   { href: "/build-deploy",        label: "Build & Deploy",    icon: Rocket },
   { href: "/mergegate",           label: "MergeGate",         icon: GitMerge },
-  { separator: "AI Intelligence" },
-  { href: "/knowledge-base",      label: "Knowledge Base",    icon: BookOpen },
-  { href: "/knowledge-analytics", label: "KM Analytics",      icon: Brain },
+  { separator: "Intelligence" },
   { href: "/approvals",           label: "Approvals",         icon: ClipboardList },
-  { href: "/sla",                 label: "SLA Guard",         icon: Clock },
-  { href: "/correlation",         label: "Alert Correlation", icon: Link2 },
-  { href: "/analytics",           label: "Telemetry",         icon: LineChart },
-  { separator: "Platform Ops" },
   { href: "/audit",               label: "Audit Trail",       icon: ScrollText },
-  { href: "/settings",            label: "Settings",          icon: Settings },
+  { href: "/knowledge-base",      label: "Knowledge Base",    icon: BookOpen },
+  { separator: "Platform" },
   { href: "/ccep",                label: "CCEP Engine",       icon: BarChart3 },
-  { href: "/weight-drift",        label: "Model Drift",       icon: Sliders },
+  { href: "/settings",            label: "Settings",          icon: Settings },
 ];
 
 // Persistent module-level scroll position across route changes
