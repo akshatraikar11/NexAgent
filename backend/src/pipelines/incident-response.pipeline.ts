@@ -38,7 +38,10 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
         title: ctx.ticketTitle,
         description: ctx.ticketDescription,
       };
-      ctx.stepResults['parse_alert'] = ctx.metadata['sentryAlert'];
+      ctx.stepResults['parse_alert'] = {
+        ...(ctx.metadata['sentryAlert'] as Record<string, unknown>),
+        log: `Parsed alert ${ctx.alertId}: "${ctx.ticketTitle}" (${alert.service ?? 'service'}, ${alert.errorCount ?? 0} errors)`,
+      };
 
       // Upsert INFRASTRUCTURE category so override feedback loop accumulates here too
       try {
@@ -74,7 +77,10 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
       ctx.metadata['severityClassification'] = classification;
       ctx.metadata['incidentSeverity'] = classification.severity;
       ctx.metadata['responseTeam'] = classification.responseTeam;
-      ctx.stepResults['classify_severity'] = classification;
+      ctx.stepResults['classify_severity'] = {
+        ...classification,
+        log: `Classified ${classification.severity} (${classification.responseTimeTarget}) -> ${(classification.responseTeam || []).join(', ')}`,
+      };
       return ctx;
     },
   },
@@ -140,12 +146,17 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
                 .map((m) => `"${m.title}" (${m.date})`)
                 .join('; ')}${count > 3 ? ` and ${count - 3} more` : ''}.`;
 
-        ctx.stepResults['correlate_history'] = { pastIncidentsCount: count, correlatedSummary };
+        ctx.stepResults['correlate_history'] = {
+          pastIncidentsCount: count,
+          correlatedSummary,
+          log: correlatedSummary,
+        };
       } catch (_) {
         logger.warn('[INCIDENT_RESPONSE] correlate_history: DB unavailable, skipping history lookup');
         ctx.stepResults['correlate_history'] = {
           pastIncidentsCount: 0,
           correlatedSummary: 'No history available (DB offline)',
+          log: 'No past incident history available (DB offline)',
         };
       }
       return ctx;
@@ -178,7 +189,11 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
       ctx.cosineSimilarity = llmResult.cosineSimilarity;
       ctx.modelConfidence = llmResult.modelConfidence;
       ctx.dualModelAgreed = llmResult.dualModelAgreed;
-      ctx.stepResults['generate_response'] = llmResult;
+      ctx.metadata['isMockLLM'] = llmResult.isMock;
+      ctx.stepResults['generate_response'] = {
+        ...llmResult,
+        log: `${llmResult.isMock ? 'Mock LLM' : 'Dual LLM'} commander brief (${(llmResult.modelConfidence * 100).toFixed(0)}% confidence)`,
+      };
 
       return ctx;
     },
@@ -228,17 +243,11 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
           'INFO',
           `[${severity}] Automated summary for ${ctx.alertId}: ${safeResponse}`
         );
-        ctx.stepResults['execute_or_escalate'] = { action: 'INCIDENT_SUMMARY_POSTED', slackResult };
-        if (ctx.runId) {
-          const { sseManager } = await import('../sse/manager.js');
-          sseManager.emitEvent(ctx.runId, {
-            runId: ctx.runId,
-            stepName: 'execute_or_escalate',
-            status: 'COMPLETED',
-            timestamp: new Date().toISOString(),
-            data: { log: `Automated incident summary posted to Slack (#sre-incidents)` },
-          });
-        }
+        ctx.stepResults['execute_or_escalate'] = {
+          action: 'INCIDENT_SUMMARY_POSTED',
+          slackResult,
+          log: `Posted [${severity}] automated incident summary for ${ctx.alertId} to Slack (#sre-incidents)`,
+        };
       } else {
         const team = (ctx.metadata['responseTeam'] as string[])?.join(', ') || 'SRE On-Call';
 
@@ -263,17 +272,12 @@ export const INCIDENT_RESPONSE_STEPS: Step[] = [
           severity,
           `INCIDENT ESCALATED to ${team} (CCEP: ${ctx.ccepScore?.toFixed(3)}): ${ctx.ticketTitle}${pdIncidentId ? ` | PD: ${pdIncidentId}` : ''}`
         );
-        ctx.stepResults['execute_or_escalate'] = { action: 'ONCALL_ESCALATION_HELD', slackResult, pdIncidentId };
-        if (ctx.runId) {
-          const { sseManager } = await import('../sse/manager.js');
-          sseManager.emitEvent(ctx.runId, {
-            runId: ctx.runId,
-            stepName: 'execute_or_escalate',
-            status: 'COMPLETED',
-            timestamp: new Date().toISOString(),
-            data: { log: `🚨 Critical SRE alert dispatched to Slack (#sre-oncall)` },
-          });
-        }
+        ctx.stepResults['execute_or_escalate'] = {
+          action: 'ONCALL_ESCALATION_HELD',
+          slackResult,
+          pdIncidentId,
+          log: `Escalated [${severity}] incident to ${team} on #sre-oncall${pdIncidentId ? ` & PagerDuty (${pdIncidentId})` : ''}`,
+        };
       }
 
       await recordDecision(ctx, { logTag: 'INCIDENT_RESPONSE' });

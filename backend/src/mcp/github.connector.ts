@@ -208,11 +208,12 @@ export class GitHubMCPConnector {
   // ── PR ─────────────────────────────────────────────────────────────────────
 
   public async getPR(prIdentifier: string | number): Promise<GitHubPRMock> {
-    const key = `PR-${prIdentifier}`;
+    const cleanId = String(prIdentifier).replace(/^PR-/i, '');
+    const key = `PR-${cleanId}`;
     // ── Real GitHub REST ───────────────────────────────────────────────────
     if (this.useRealHttp) {
       try {
-        const res = await fetch(`https://api.github.com/repos/${this.ghRepo}/pulls/${prIdentifier}`, {
+        const res = await fetch(`https://api.github.com/repos/${this.ghRepo}/pulls/${cleanId}`, {
           headers: this.ghHeaders(), signal: AbortSignal.timeout(8000),
         });
         if (!res.ok) throw new Error(`GitHub PR HTTP ${res.status}`);
@@ -271,7 +272,7 @@ export class GitHubMCPConnector {
     await this.ensureConnected();
     if (!this.useMock) {
       try {
-        const response = await this.client!.callTool({ name: 'get_pull_request', arguments: { prNumber: Number(prIdentifier) } });
+        const response = await this.client!.callTool({ name: 'get_pull_request', arguments: { prNumber: Number(cleanId) } });
         if (response?.content && Array.isArray(response.content) && response.content[0]) {
           return JSON.parse((response.content[0] as { text: string }).text);
         }
@@ -279,7 +280,7 @@ export class GitHubMCPConnector {
         logger.warn({ err }, '[MCP-GITHUB] MCP PR failed, using mock');
       }
     }
-    return MOCK_PRS[key] ?? { ...MOCK_PR_DEFAULT, prNumber: Number(prIdentifier), headSha: MOCK_PR_DEFAULT.headSha };
+    return MOCK_PRS[key] ?? { ...MOCK_PR_DEFAULT, prNumber: Number(cleanId) || 0, headSha: MOCK_PR_DEFAULT.headSha };
   }
 
   public async commentOnPR(prNumber: number, body: string): Promise<{ success: boolean; commentId: string }> {
@@ -403,17 +404,18 @@ export class GitHubMCPConnector {
   }
 
   public async getDiff(prIdentifier: string | number): Promise<string> {
-    const key = `PR-${prIdentifier}`;
+    const cleanId = String(prIdentifier).replace(/^PR-/i, '');
+    const key = `PR-${cleanId}`;
     // ── Real GitHub REST ───────────────────────────────────────────────────
     if (this.useRealHttp) {
       try {
-        const res = await fetch(`https://api.github.com/repos/${this.ghRepo}/pulls/${prIdentifier}`, {
+        const res = await fetch(`https://api.github.com/repos/${this.ghRepo}/pulls/${cleanId}`, {
           headers: { ...this.ghHeaders(), Accept: 'application/vnd.github.v3.diff' },
           signal: AbortSignal.timeout(8000),
         });
         if (!res.ok) throw new Error(`GitHub diff HTTP ${res.status}`);
         const diff = await res.text();
-        logger.info(`[MCP-GITHUB] Real HTTP: fetched diff for PR #${prIdentifier}`);
+        logger.info(`[MCP-GITHUB] Real HTTP: fetched diff for PR #${cleanId}`);
         return diff;
       } catch (err) {
         logger.warn({ err }, '[MCP-GITHUB] Real HTTP getDiff failed, falling back');
@@ -422,7 +424,7 @@ export class GitHubMCPConnector {
     await this.ensureConnected();
     if (!this.useMock) {
       try {
-        const response = await this.client!.callTool({ name: 'get_pull_request_diff', arguments: { prNumber: Number(prIdentifier) } });
+        const response = await this.client!.callTool({ name: 'get_pull_request_diff', arguments: { prNumber: Number(cleanId) } });
         if (response?.content && Array.isArray(response.content) && response.content[0]) {
           return (response.content[0] as { text: string }).text;
         }

@@ -112,6 +112,7 @@ export function makeCcepEvaluateStep(options: MakeCcepEvaluateStepOptions): Step
         decision: finalDecision,
         policyVersion: policy.version,
         ...(post?.extraStepResult || {}),
+        log: `CCEP ${scoreResult.ccepScore.toFixed(4)} vs threshold ${effectiveThreshold.toFixed(2)} -> ${finalDecision}`,
       };
 
       return ctx;

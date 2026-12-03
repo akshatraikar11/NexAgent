@@ -112,7 +112,9 @@ export const api = {
         method: "POST",
         body: JSON.stringify(payload),
       }),
-    get: (runId: string) => request<PipelineRun & { decision?: string; ccepScore?: number }>(`/pipelines/${runId}`),
+    get: (runId: string) => request<PipelineRunDetail>(`/pipelines/${runId}`),
+    scenarios: <T = Record<string, unknown>>(pipelineType: RunPipelinePayload["pipelineType"]) =>
+      request<{ pipelineType: string; scenarios: T[] }>(`/pipelines/scenarios/${pipelineType}`),
   },
 
   // ── Categories ─────────────────────────────────────────────────────────────
@@ -358,6 +360,88 @@ export interface PipelineRun {
   completedAt: string | null;
   stepLogs?: StepLog[];
   decisions?: Decision[];
+}
+
+export interface PipelineRunDetail extends PipelineRun {
+  decision?: string;
+  ccepScore?: number;
+  threshold?: number;
+  executionMode?: string;
+  isMockLLM?: boolean;
+  llmResponse?: string;
+  signalBreakdown?: Decision["signalBreakdown"] & { policyVersion?: number; wouldAutoMerge?: boolean };
+  stepResults?: Record<string, unknown>;
+  liveHostTelemetry?: Record<string, unknown>;
+}
+
+export interface JiraScenario {
+  id: string;
+  key: string;
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+  category: string;
+  reporter: string;
+  created: string;
+}
+
+export interface IncidentScenario {
+  alertId: string;
+  title: string;
+  description: string;
+  severity: "P0" | "P1" | "P2" | "P3";
+  service: string;
+  environment: string;
+  errorCount: number;
+  firstSeen: string;
+  tags: Record<string, string>;
+}
+
+export interface CIRunScenario {
+  runId: string;
+  workflowName: string;
+  branch: string;
+  commit: string;
+  status: string;
+  conclusion: string | null;
+  failedTests: string[];
+  totalTests: number;
+  passedTests: number;
+  isFlaky: boolean;
+  errorLogs: string;
+  triggeredBy: string;
+}
+
+export interface BuildScenario {
+  buildId: string;
+  workflow: string;
+  branch: string;
+  commit: string;
+  status: string;
+  errorType: string;
+  errorMessage: string;
+  duration: number;
+  environment: string;
+  triggeredBy: string;
+}
+
+export interface MergeGatePRScenario {
+  prNumber: number;
+  title: string;
+  author: string;
+  branch: string;
+  baseBranch: string;
+  filesChanged: number;
+  additions: number;
+  deletions: number;
+  reviewsRequired: number;
+  ciStatus: string;
+  riskLevel: string;
+  touchedModules: string[];
+  description: string;
+  headSha: string;
+  diffPreview?: string;
 }
 
 export interface StepLog {

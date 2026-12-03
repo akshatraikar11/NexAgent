@@ -52,7 +52,13 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
         logger.warn({ err }, '[TICKET_TRIAGE] Could not upsert category — historicalErrorRate will use defaults');
       }
 
-      ctx.stepResults['fetch_ticket'] = issue;
+      ctx.stepResults['fetch_ticket'] = {
+        ...issue,
+        title: ctx.ticketTitle,
+        description: ctx.ticketDescription,
+        category: ctx.category,
+        log: `Fetched ${ctx.externalTicketId}: "${ctx.ticketTitle}" (${ctx.category}, priority ${issue.priority})`,
+      };
       return ctx;
     },
   },
@@ -69,7 +75,10 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
       );
       ctx.metadata['itilClassification'] = classification;
       ctx.metadata['itilPriority'] = classification.severity;
-      ctx.stepResults['classify_itil'] = classification;
+      ctx.stepResults['classify_itil'] = {
+        ...classification,
+        log: `Classified ITIL severity ${classification.severity} (target ${classification.responseTimeTarget})`,
+      };
       return ctx;
     },
   },
@@ -118,7 +127,10 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
       ctx.modelConfidence = llmResult.modelConfidence;
       ctx.dualModelAgreed = llmResult.dualModelAgreed;
       ctx.metadata['isMockLLM'] = llmResult.isMock;
-      ctx.stepResults['generate_response'] = llmResult;
+      ctx.stepResults['generate_response'] = {
+        ...llmResult,
+        log: `${llmResult.isMock ? 'Mock LLM fixture' : 'Dual LLM'} confidence ${(llmResult.modelConfidence * 100).toFixed(0)}% (cosine ${llmResult.cosineSimilarity.toFixed(2)}, ${llmResult.dualModelAgreed ? 'agreed' : 'disagreed'})`,
+      };
 
       return ctx;
     },

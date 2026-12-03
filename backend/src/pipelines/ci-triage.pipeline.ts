@@ -38,7 +38,10 @@ export const CI_TRIAGE_STEPS: Step[] = [
       ctx.ticketDescription = `Failed tests: ${ciRun.failedTests.join(', ')}. Logs: ${ciRun.errorLogs}`;
       ctx.metadata['ciRun'] = ciRun;
       ctx.metadata['isFlaky'] = ciRun.isFlaky;
-      ctx.stepResults['fetch_ci_run'] = ciRun;
+      ctx.stepResults['fetch_ci_run'] = {
+        ...ciRun,
+        log: `Fetched ${ciRun.runId} (${ciRun.workflowName} on ${ciRun.branch}): ${ciRun.failedTests.length} failed test(s) [${ciRun.failedTests.join(', ')}]`,
+      };
 
       return ctx;
     },
@@ -72,7 +75,13 @@ export const CI_TRIAGE_STEPS: Step[] = [
       }
 
       ctx.metadata['flakinessScore'] = flakinessScore;
-      ctx.stepResults['fetch_test_history'] = { primaryTest, flakinessScore };
+      ctx.stepResults['fetch_test_history'] = {
+        primaryTest,
+        flakinessScore,
+        log: flakinessScore !== null
+          ? `Historical flakiness for ${primaryTest}: ${(flakinessScore * 100).toFixed(0)}%`
+          : `Insufficient test history (<5 runs) for ${primaryTest}; using log heuristics + LLM`,
+      };
       return ctx;
     },
   },
@@ -109,7 +118,11 @@ export const CI_TRIAGE_STEPS: Step[] = [
       ctx.modelConfidence = llmResult.modelConfidence;
       ctx.dualModelAgreed = llmResult.dualModelAgreed;
       ctx.metadata['rawLlmConfidence'] = llmResult.modelConfidence;
-      ctx.stepResults['analyze_failure'] = { ...llmResult };
+      ctx.metadata['isMockLLM'] = llmResult.isMock;
+      ctx.stepResults['analyze_failure'] = {
+        ...llmResult,
+        log: `${llmResult.isMock ? 'Mock LLM' : 'Dual LLM'} failure verdict: ${(llmResult.modelConfidence * 100).toFixed(0)}% flaky confidence`,
+      };
 
       return ctx;
     },
@@ -174,7 +187,12 @@ export const CI_TRIAGE_STEPS: Step[] = [
           '#ci-monitoring',
           `🔁 Flaky test auto-retried on \`${ciRun.branch}\`: ${ciRun.failedTests.join(', ')} (CCEP Score: ${ctx.ccepScore.toFixed(3)}, new run: ${retryResult.newRunId})`
         );
-        ctx.stepResults['execute_or_escalate'] = { action: 'FLAKY_TEST_RETRIED', retryResult, slackResult };
+        ctx.stepResults['execute_or_escalate'] = {
+          action: 'FLAKY_TEST_RETRIED',
+          retryResult,
+          slackResult,
+          log: `Flaky test confirmed — triggered retry ${retryResult.newRunId} & notified Slack (#ci-monitoring)`,
+        };
       } else {
         // Real regression — block the PR and alert the developer
         if (ciRun.prNumber) {
@@ -188,7 +206,11 @@ export const CI_TRIAGE_STEPS: Step[] = [
           'HIGH',
           `🚨 Real regression detected on \`${ciRun.branch}\`: ${ciRun.failedTests.join(', ')} — CCEP Score: ${ctx.ccepScore.toFixed(3)} ≥ Threshold: ${ctx.threshold}. PR blocked for developer review.`
         );
-        ctx.stepResults['execute_or_escalate'] = { action: 'REGRESSION_ESCALATED', slackResult };
+        ctx.stepResults['execute_or_escalate'] = {
+          action: 'REGRESSION_ESCALATED',
+          slackResult,
+          log: `Regression detected (${ciRun.failedTests.join(', ')}) — escalated to #engineering${ciRun.prNumber ? ` & blocked PR #${ciRun.prNumber}` : ''}`,
+        };
       }
 
       // Persist Decision

@@ -189,7 +189,11 @@ export const MERGEGATE_STEPS: Step[] = [
         HIGH_RISK_MODULES.some((risky) => mod.startsWith(risky))
       );
       ctx.metadata['touchesHighRisk'] = touchesHighRisk;
-      ctx.stepResults['fetch_pr'] = { ...pr, touchesHighRisk };
+      ctx.stepResults['fetch_pr'] = {
+        ...pr,
+        touchesHighRisk,
+        log: `Fetched PR #${pr.prNumber}: "${screened.title}" (${pr.filesChanged} files, +${pr.additions}/-${pr.deletions}, CI: ${pr.ciStatus}${touchesHighRisk ? ', HIGH-RISK MODULE' : ''})`,
+      };
 
       return ctx;
     },
@@ -203,9 +207,15 @@ export const MERGEGATE_STEPS: Step[] = [
     execute: async (ctx: PipelineContext): Promise<PipelineContext> => {
       const prIdentifier = (ctx.metadata?.['prNumber'] as string) || 'PR-42';
       let diffGuardrailFlagCount = 0;
-      let diffScan: unknown = { flagCount: 0, flags: [], normalizedScore: 0 };
+      let diffScan: { flagCount?: number; flags?: Array<{ category: string; patternName: string }>; normalizedScore?: number } = {
+        flagCount: 0,
+        flags: [],
+        normalizedScore: 0,
+      };
+      let diffPreview = '';
       try {
         const diff = await githubConnector.getDiff(prIdentifier);
+        diffPreview = diff.slice(0, 1500);
         const addedLines = diff
           .split('\n')
           .filter((line) => line.startsWith('+') && !line.startsWith('+++'))
@@ -227,7 +237,14 @@ export const MERGEGATE_STEPS: Step[] = [
 
       ctx.metadata['diffGuardrailScan'] = diffScan;
       ctx.metadata['diffGuardrailFlagCount'] = diffGuardrailFlagCount;
-      ctx.stepResults['fetch_diff'] = { flagCount: diffGuardrailFlagCount };
+      ctx.stepResults['fetch_diff'] = {
+        flagCount: diffGuardrailFlagCount,
+        flags: diffScan.flags ?? [],
+        diffPreview,
+        log: diffGuardrailFlagCount > 0
+          ? `Diff scan flagged ${diffGuardrailFlagCount} pattern(s): ${(diffScan.flags ?? []).map((f) => f.patternName).join(', ')}`
+          : 'Diff scan clean (0 secret/security flags in added lines)',
+      };
       return ctx;
     },
   },
@@ -258,6 +275,7 @@ export const MERGEGATE_STEPS: Step[] = [
           skippedLlm: true,
           reason: 'pre-llm-screen',
           touchesHighRisk,
+          log: 'Pre-LLM screen blocked prompt injection in PR text — escalating directly',
         };
         return ctx;
       }
@@ -306,11 +324,13 @@ export const MERGEGATE_STEPS: Step[] = [
       ctx.cosineSimilarity = llmResult.cosineSimilarity;
       ctx.modelConfidence = adjustedConfidence;
       ctx.dualModelAgreed = llmResult.dualModelAgreed;
+      ctx.metadata['isMockLLM'] = llmResult.isMock;
       ctx.stepResults['assess_risk'] = {
         ...llmResult,
         adjustedConfidence,
         touchesHighRisk,
         diffGuardrailFlagCount,
+        log: `${llmResult.isMock ? 'Mock LLM' : 'Dual LLM'} risk assessment: ${(adjustedConfidence * 100).toFixed(0)}% safe-to-merge confidence`,
       };
 
       return ctx;
@@ -419,6 +439,7 @@ export const MERGEGATE_STEPS: Step[] = [
           mergegateMode: mode,
           commentResult,
           slackResult,
+          log: `Recommend mode: posted PR #${pr.prNumber} analysis comment & notified #engineering (no merge performed)`,
         };
       } else {
         let mergeResult: { success: boolean; mergeCommit: string } | undefined;
@@ -445,7 +466,13 @@ export const MERGEGATE_STEPS: Step[] = [
             `✅ PR #${pr.prNumber} auto-merged by NexAgent MergeGate: "${pr.title}" (CCEP: ${ctx.ccepScore.toFixed(3)}, commit: ${mergeResult.mergeCommit.slice(0, 12)})`
           );
           ctx.metadata['wouldAutoMerge'] = false;
-          ctx.stepResults['execute_or_escalate'] = { action: 'PR_AUTO_MERGED', mergeResult, slackResult, mergegateMode: mode };
+          ctx.stepResults['execute_or_escalate'] = {
+            action: 'PR_AUTO_MERGED',
+            mergeResult,
+            slackResult,
+            mergegateMode: mode,
+            log: `Squash-merged PR #${pr.prNumber} (commit ${mergeResult.mergeCommit.slice(0, 10)}) & notified #engineering`,
+          };
         } else {
           const pre = ctx.metadata['mergePreconditions'] as MergePreconditions | undefined;
           const freshness = ctx.metadata['mergeFreshness'] as MergeFreshnessCheck | undefined;
@@ -461,7 +488,13 @@ export const MERGEGATE_STEPS: Step[] = [
             `👀 PR #${pr.prNumber} escalated for senior review: "${pr.title}" by ${pr.author} (${reason}). Branch: \`${pr.branch}\``
           );
           ctx.metadata['wouldAutoMerge'] = false;
-          ctx.stepResults['execute_or_escalate'] = { action: 'PR_ESCALATED_FOR_REVIEW', escalationReason: reason, slackResult, mergegateMode: mode };
+          ctx.stepResults['execute_or_escalate'] = {
+            action: 'PR_ESCALATED_FOR_REVIEW',
+            escalationReason: reason,
+            slackResult,
+            mergegateMode: mode,
+            log: `Escalated PR #${pr.prNumber} to senior-dev-team (${reason}) & alerted #code-review`,
+          };
         }
       }
 

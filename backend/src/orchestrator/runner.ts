@@ -120,6 +120,8 @@ async function executeStep(
               action: 'SHADOW_MODE_EVALUATED',
               shadowOutcome: context.decision,
               bypassedSideEffects: true,
+              shadowReason: 'Execution mode is SHADOW — decision evaluated and logged without mutating external systems (Jira/GitHub/Slack/Host).',
+              log: `Shadow mode: evaluated ${context.decision} (CCEP ${(context.ccepScore ?? 0).toFixed(4)} vs threshold ${(context.threshold ?? 0.32).toFixed(2)}) — external side effects held`,
             };
             if (dbConnected) {
               await recordDecision(context, {
@@ -377,7 +379,10 @@ export async function runPipeline(
       decision: context.decision,
       ccepScore: context.ccepScore,
       threshold: context.threshold,
+      executionMode: getExecutionMode(),
       isMockLLM: (context.metadata?.['isMockLLM'] as boolean | undefined) ?? false,
+      llmResponse: context.llmResponse,
+      signalBreakdown: context.signalBreakdown,
       liveHostTelemetry:
         context.metadata?.liveHostTelemetry ||
         (context.stepResults?.['execute_or_escalate'] as { liveHostTelemetry?: unknown })?.liveHostTelemetry,

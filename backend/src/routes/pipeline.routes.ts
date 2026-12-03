@@ -8,9 +8,13 @@ import { PipelineType } from '../orchestrator/types.js';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { config } from '../config/index.js';
 import { getActivePolicy } from '../ccep/policy.js';
+import { getExecutionMode } from '../ccep/types.js';
 import { pipelineQueue } from '../orchestrator/queue/pipeline-queue.service.js';
 import { getPipelinePriority } from '../orchestrator/queue/priorities.js';
 import { bootstrapQueueWorkers } from '../orchestrator/queue/bootstrap.js';
+import { MOCK_JIRA_ISSUES } from '../mcp/mock-data/jira.mock.js';
+import { MOCK_SENTRY_ALERTS } from '../mcp/mock-data/sentry.mock.js';
+import { MOCK_CI_RUNS, MOCK_BUILDS, MOCK_PRS, MOCK_PR_DIFFS } from '../mcp/mock-data/github.mock.js';
 
 export const pipelineRouter = Router();
 
@@ -98,6 +102,40 @@ pipelineRouter.post('/run', authenticateJWT, pipelineLimiter, async (req: Authen
 });
 
 /**
+ * GET /pipelines/scenarios/:type
+ * Returns canonical scenario fixtures (errors, failing tests, PR diffs, alerts, tickets)
+ * so workflow pages can preview the actual issue payload before clicking Run.
+ */
+pipelineRouter.get('/scenarios/:type', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
+  const type = String(req.params.type || '').toUpperCase();
+  switch (type) {
+    case 'TICKET_TRIAGE':
+      res.json({ pipelineType: type, scenarios: Object.values(MOCK_JIRA_ISSUES) });
+      return;
+    case 'INCIDENT_RESPONSE':
+      res.json({ pipelineType: type, scenarios: Object.values(MOCK_SENTRY_ALERTS) });
+      return;
+    case 'CI_TRIAGE':
+      res.json({ pipelineType: type, scenarios: Object.values(MOCK_CI_RUNS) });
+      return;
+    case 'BUILD_DEPLOY':
+      res.json({ pipelineType: type, scenarios: Object.values(MOCK_BUILDS) });
+      return;
+    case 'MERGEGATE':
+      res.json({
+        pipelineType: type,
+        scenarios: Object.values(MOCK_PRS).map((pr) => ({
+          ...pr,
+          diffPreview: MOCK_PR_DIFFS[`PR-${pr.prNumber}`] ?? '',
+        })),
+      });
+      return;
+    default:
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: `Unsupported scenario pipelineType: ${type}` });
+  }
+});
+
+/**
  * GET /pipelines/:runId
  * Poll for final result after SSE stream ends.
  * IDOR protection: verified caller ownership unless ADMIN.
@@ -145,7 +183,11 @@ pipelineRouter.get('/:runId', authenticateJWT, async (req: AuthenticatedRequest,
       decision: decision?.decision ?? 'PENDING',
       ccepScore: decision?.ccepScore ?? 0,
       threshold: decision?.threshold ?? activePolicy?.threshold ?? config.ccepThreshold,
+      executionMode: getExecutionMode(),
       isMockLLM: (metadata.isMockLLM as boolean | undefined) ?? (config.mockMode || !config.geminiApiKey),
+      llmResponse: runContext.llmResponse as string | undefined,
+      signalBreakdown: decision?.signalBreakdown ?? runContext.signalBreakdown,
+      stepResults,
       liveHostTelemetry,
     });
   } catch (error) {

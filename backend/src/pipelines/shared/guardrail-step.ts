@@ -34,7 +34,10 @@ export function makeGuardrailStep(options: MakeGuardrailStepOptions = {}): Step 
       ctx.guardrailFlags = scan.flags.map((f) => `${f.category}:${f.patternName}`);
       ctx.guardrailFlagCount = scan.flagCount;
       ctx.normalizedGuardrailScore = scan.normalizedScore;
-      ctx.stepResults['run_guardrails'] = scan;
+      const log = scan.flagCount === 0
+        ? 'Guardrails passed (0 PII, injection, or secret patterns matched)'
+        : `Guardrails flagged ${scan.flagCount} issue(s): ${ctx.guardrailFlags.join(', ')}`;
+      ctx.stepResults['run_guardrails'] = { ...scan, log };
 
       return ctx;
     },

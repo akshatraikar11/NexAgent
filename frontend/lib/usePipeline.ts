@@ -1,29 +1,29 @@
 "use client";
 /**
- * usePipeline — shared hook for all 6 pipeline pages
+ * usePipeline — shared hook for all pipeline execution pages.
  *
- * SSE-correct flow:
- *   1. POST /pipelines/run  → backend returns { runId } immediately (202)
- *   2. Connect EventSource to /sse/pipeline/:runId  (SSE is now live)
- *   3. Background: backend executes steps, emitting SSE events as each starts/completes
- *   4. On SSE close → GET /pipelines/:runId for final decision + ccepScore
- *
- * This fixes the timing bug where SSE connected AFTER all steps had finished.
+ * SSE + DB Hydration flow:
+ *   1. POST /pipelines/run -> backend returns { runId } (202)
+ *   2. GET /sse/token?runId=... -> connect EventSource to /sse/pipeline/:runId
+ *   3. Backend replays buffered events + streams live STARTED / COMPLETED / FAILED updates
+ *   4. Merges GET /pipelines/:runId stepResults, stepLogs, signalBreakdown, and executionMode
+ *      so fast runs or dropped SSE streams still render full per-step diagnostics & resolution details.
  */
 
 import { useState, useRef, useCallback, useEffect } from "react";
-import { api, type RunPipelinePayload, type SSEEvent } from "@/lib/api";
+import { api, type PipelineRunDetail, type RunPipelinePayload, type SSEEvent, type StepLog } from "@/lib/api";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
 
-const POLL_INTERVAL_MS = 800;
-const MAX_POLL_ATTEMPTS = 60; // 48 s max wait
+const POLL_INTERVAL_MS = 600;
+const MAX_POLL_ATTEMPTS = 80; // 48s max wait
 
 export interface StepState {
   stepName: string;
   status: SSEEvent["status"];
   timestamp: string;
   latencyMs?: number;
+  summary?: string;
   data?: unknown;
 }
 
@@ -44,9 +44,68 @@ export interface PipelineResult {
   decision: string;
   ccepScore: number;
   threshold?: number;
+  executionMode?: string;
   isMockLLM?: boolean;
   status: string;
+  llmResponse?: string;
+  signalBreakdown?: Record<string, unknown>;
+  stepResults?: Record<string, unknown>;
   liveHostTelemetry?: LiveHostTelemetry;
+  totalDurationMs?: number;
+}
+
+function summarizeStepData(stepName: string, data: unknown): string | undefined {
+  if (!data) return undefined;
+  if (Array.isArray(data)) {
+    if (stepName === "search_kb") {
+      return data.length === 0
+        ? "No prior KB articles matched (>= 0.45 similarity)"
+        : `Matched ${data.length} KB solution(s) (top ${(Number((data[0] as { score?: number })?.score ?? 0) * 100).toFixed(0)}%)`;
+    }
+    return `${data.length} item(s)`;
+  }
+  if (typeof data === "object") {
+    const rec = data as Record<string, unknown>;
+    if (typeof rec.log === "string" && rec.log.trim()) return rec.log;
+    if (typeof rec.action === "string") {
+      return rec.action === "SHADOW_MODE_EVALUATED"
+        ? `Shadow mode evaluated ${String(rec.shadowOutcome ?? "")} (external side effects held)`
+        : rec.action;
+    }
+    if (typeof rec.summary === "string") return rec.summary;
+    if (typeof rec.correlatedSummary === "string") return rec.correlatedSummary;
+  }
+  return undefined;
+}
+
+function buildStepsFromLogs(stepLogs: StepLog[] | undefined, stepResults: Record<string, unknown> | undefined): StepState[] {
+  const fromLogs = (stepLogs ?? []).map((log): StepState => {
+    const startMs = new Date(log.startedAt).getTime();
+    const endMs = log.completedAt ? new Date(log.completedAt).getTime() : NaN;
+    const latencyMs = Number.isFinite(startMs) && Number.isFinite(endMs) ? Math.max(0, endMs - startMs) : undefined;
+    const data = stepResults?.[log.stepName] ?? log.output;
+    const mappedStatus: SSEEvent["status"] =
+      log.status === "COMPLETED" ? "COMPLETED" : log.status === "FAILED" ? "FAILED" : "STARTED";
+    return {
+      stepName: log.stepName,
+      status: mappedStatus,
+      timestamp: log.completedAt ?? log.startedAt,
+      latencyMs,
+      summary: summarizeStepData(log.stepName, data),
+      data,
+    };
+  });
+
+  if (fromLogs.length > 0) return fromLogs;
+  if (!stepResults) return [];
+
+  return Object.entries(stepResults).map(([stepName, data]) => ({
+    stepName,
+    status: "COMPLETED",
+    timestamp: new Date().toISOString(),
+    summary: summarizeStepData(stepName, data),
+    data,
+  }));
 }
 
 export function usePipeline() {
@@ -58,9 +117,11 @@ export function usePipeline() {
 
   const esRef = useRef<EventSource | null>(null);
   const stepTimers = useRef<Record<string, number>>({});
+  const stepDataMap = useRef<Record<string, unknown>>({});
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const runStartedAtRef = useRef<number>(0);
+  const activeRunTokenRef = useRef<number>(0);
 
-  // Cleanup on unmount
   useEffect(() => {
     return () => {
       esRef.current?.close();
@@ -69,157 +130,268 @@ export function usePipeline() {
   }, []);
 
   const stop = useCallback(() => {
+    activeRunTokenRef.current++;
     esRef.current?.close();
     esRef.current = null;
     if (pollRef.current) clearTimeout(pollRef.current);
     setStreaming(false);
   }, []);
 
-  // Poll GET /pipelines/:runId until status is COMPLETED or FAILED
-  const pollForResult = useCallback((runId: string, attempt = 0) => {
-    if (attempt >= MAX_POLL_ATTEMPTS) {
-      setError("Pipeline timed out waiting for result.");
-      setStreaming(false);
-      return;
+  const hydrateFromRunDetail = useCallback((runId: string, run: PipelineRunDetail, runToken: number) => {
+    if (runToken !== activeRunTokenRef.current) return;
+
+    const runCtx = (run.context ?? {}) as Record<string, unknown>;
+    const stepResults = (run.stepResults ?? runCtx.stepResults ?? {}) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(stepResults)) {
+      stepDataMap.current[k] = v;
     }
-    pollRef.current = setTimeout(async () => {
-      try {
-        const run = await api.pipelines.get(runId);
-        if (run.status === "COMPLETED" || run.status === "FAILED") {
-          const runAny = run as unknown as {
-            decision: string;
-            ccepScore: number;
-            threshold?: number;
-            isMockLLM?: boolean;
-            liveHostTelemetry?: LiveHostTelemetry;
+
+    const hydratedSteps = buildStepsFromLogs(run.stepLogs, stepResults);
+    if (hydratedSteps.length > 0) {
+      setSteps((prev) => {
+        if (prev.length === 0) return hydratedSteps;
+        const merged = prev.map((existing) => {
+          const match = hydratedSteps.find((h) => h.stepName === existing.stepName);
+          if (!match) return existing;
+          return {
+            ...existing,
+            status: match.status,
+            latencyMs: existing.latencyMs ?? match.latencyMs,
+            data: existing.data ?? match.data,
+            summary: existing.summary ?? match.summary,
           };
-          setResult({
-            runId,
-            decision: runAny.decision ?? "PENDING",
-            ccepScore: runAny.ccepScore ?? 0,
-            threshold: runAny.threshold,
-            isMockLLM: runAny.isMockLLM ?? false,
-            status: run.status,
-            liveHostTelemetry: runAny.liveHostTelemetry,
-          });
-          setStreaming(false);
-        } else {
-          pollForResult(runId, attempt + 1);
+        });
+        for (const h of hydratedSteps) {
+          if (!merged.some((m) => m.stepName === h.stepName)) {
+            merged.push(h);
+          }
         }
-      } catch {
-        pollForResult(runId, attempt + 1);
-      }
-    }, POLL_INTERVAL_MS);
+        return merged;
+      });
+    }
+
+    setRawLog((prev) => {
+      if (prev.some((line) => !line.startsWith("[SSE]"))) return prev;
+      return hydratedSteps.map((s) => {
+        const ts = new Date(s.timestamp).toLocaleTimeString();
+        return `[${ts}] ${s.summary || `${s.stepName} → ${s.status}`}`;
+      });
+    });
+
+    const totalDurationMs =
+      run.completedAt && run.startedAt
+        ? Math.max(0, new Date(run.completedAt).getTime() - new Date(run.startedAt).getTime())
+        : runStartedAtRef.current
+          ? Date.now() - runStartedAtRef.current
+          : undefined;
+
+    setResult((prev) => ({
+      runId,
+      decision: run.decision ?? prev?.decision ?? "PENDING",
+      ccepScore: run.ccepScore ?? prev?.ccepScore ?? 0,
+      threshold: run.threshold ?? prev?.threshold,
+      executionMode: run.executionMode ?? prev?.executionMode,
+      isMockLLM: run.isMockLLM ?? prev?.isMockLLM ?? false,
+      status: run.status,
+      llmResponse: run.llmResponse ?? (runCtx.llmResponse as string | undefined) ?? prev?.llmResponse,
+      signalBreakdown: (run.signalBreakdown as Record<string, unknown> | undefined) ?? prev?.signalBreakdown,
+      stepResults: Object.keys(stepResults).length > 0 ? stepResults : { ...stepDataMap.current },
+      liveHostTelemetry: (run.liveHostTelemetry as LiveHostTelemetry | undefined) ?? prev?.liveHostTelemetry,
+      totalDurationMs: totalDurationMs ?? prev?.totalDurationMs,
+    }));
   }, []);
 
-  const run = useCallback(async (payload: RunPipelinePayload) => {
-    setError("");
-    setSteps([]);
-    setRawLog([]);
-    setResult(null);
-    setStreaming(true);
-    stepTimers.current = {};
-
-    try {
-      // Step 1: POST — backend returns { runId } immediately (202 Accepted)
-      const runRes = await api.pipelines.run(payload);
-      const runId = runRes.runId;
-
-      // Step 2: Get a short-lived SSE token (browser EventSource can't set headers)
-      let sseUrl = `${API_BASE}/sse/pipeline/${runId}`;
-      try {
-        const tokenRes = await api.sse.token(runId);
-        sseUrl = `${API_BASE}/sse/pipeline/${runId}?token=${encodeURIComponent(tokenRes.sseToken)}`;
-      } catch {
-        // fallback — will get 401 if auth required, handled in onerror
+  const pollForResult = useCallback(
+    (runId: string, runToken: number, attempt = 0) => {
+      if (runToken !== activeRunTokenRef.current) return;
+      if (attempt >= MAX_POLL_ATTEMPTS) {
+        setError("Pipeline timed out waiting for result.");
+        setStreaming(false);
+        return;
       }
-
-      // Step 3: Connect SSE NOW — before steps start executing
-      const es = new EventSource(sseUrl);
-      esRef.current = es;
-
-      es.addEventListener("pipeline-update", (e: MessageEvent) => {
-        const evt: SSEEvent = JSON.parse(e.data as string);
-        const ts = new Date(evt.timestamp).toLocaleTimeString();
-        const customLog = (evt.data as { log?: string } | undefined)?.log;
-        if (customLog) {
-          setRawLog((prev) => [...prev, `[${ts}] ${customLog}`]);
-        } else {
-          setRawLog((prev) => [...prev, `[${ts}] ${evt.stepName} → ${evt.status}`]);
-        }
-
-        if (evt.status === "STARTED") {
-          stepTimers.current[evt.stepName] = Date.now();
-          setSteps((prev) => {
-            if (prev.find((s) => s.stepName === evt.stepName)) {
-              return prev.map((s) =>
-                s.stepName === evt.stepName ? { ...s, status: evt.status, timestamp: evt.timestamp } : s
-              );
+      pollRef.current = setTimeout(async () => {
+        if (runToken !== activeRunTokenRef.current) return;
+        try {
+          const run = await api.pipelines.get(runId);
+          if (run.status === "COMPLETED" || run.status === "FAILED") {
+            hydrateFromRunDetail(runId, run, runToken);
+            if (run.status === "FAILED" && run.error) {
+              setError(run.error);
             }
-            return [...prev, { stepName: evt.stepName, status: evt.status, timestamp: evt.timestamp }];
-          });
+            setStreaming(false);
+          } else {
+            hydrateFromRunDetail(runId, run, runToken);
+            pollForResult(runId, runToken, attempt + 1);
+          }
+        } catch {
+          pollForResult(runId, runToken, attempt + 1);
+        }
+      }, POLL_INTERVAL_MS);
+    },
+    [hydrateFromRunDetail]
+  );
+
+  const run = useCallback(
+    async (payload: RunPipelinePayload) => {
+      const runToken = ++activeRunTokenRef.current;
+      esRef.current?.close();
+      esRef.current = null;
+      if (pollRef.current) clearTimeout(pollRef.current);
+
+      setError("");
+      setSteps([]);
+      setRawLog([]);
+      setResult(null);
+      setStreaming(true);
+      stepTimers.current = {};
+      stepDataMap.current = {};
+      runStartedAtRef.current = Date.now();
+
+      try {
+        const runRes = await api.pipelines.run(payload);
+        if (runToken !== activeRunTokenRef.current) return;
+        const runId = runRes.runId;
+
+        let sseUrl = `${API_BASE}/sse/pipeline/${runId}`;
+        try {
+          const tokenRes = await api.sse.token(runId);
+          sseUrl = `${API_BASE}/sse/pipeline/${runId}?token=${encodeURIComponent(tokenRes.sseToken)}`;
+        } catch {
+          // fallback — will fail over cleanly to polling if auth error occurs
+        }
+
+        if (runToken !== activeRunTokenRef.current) return;
+        const es = new EventSource(sseUrl);
+        esRef.current = es;
+        const seenEvents = new Set<string>();
+
+        es.addEventListener("pipeline-update", (e: MessageEvent) => {
+          if (runToken !== activeRunTokenRef.current) return;
+          const evt: SSEEvent = JSON.parse(e.data as string);
+          const customLog = (evt.data as { log?: string } | undefined)?.log;
+          const dedupeKey = `${evt.stepName}:${evt.status}:${evt.timestamp}:${customLog ?? ""}`;
+          if (seenEvents.has(dedupeKey)) return;
+          seenEvents.add(dedupeKey);
+
+          const ts = new Date(evt.timestamp).toLocaleTimeString();
+
+          if (evt.stepName !== "pipeline") {
+            if (evt.status === "STARTED") {
+              if (!stepTimers.current[evt.stepName]) {
+                stepTimers.current[evt.stepName] = new Date(evt.timestamp).getTime() || Date.now();
+              }
+              setSteps((prev) => {
+                if (prev.find((s) => s.stepName === evt.stepName)) {
+                  return prev.map((s) =>
+                    s.stepName === evt.stepName && s.status !== "COMPLETED"
+                      ? { ...s, status: evt.status, timestamp: evt.timestamp }
+                      : s
+                  );
+                }
+                return [...prev, { stepName: evt.stepName, status: evt.status, timestamp: evt.timestamp }];
+              });
+              if (customLog) {
+                setRawLog((prev) => [...prev, `[${ts}] ${customLog}`]);
+              } else {
+                setRawLog((prev) => [...prev, `[${ts}] ${evt.stepName} → STARTED`]);
+              }
+            } else {
+              const startedAtMs = stepTimers.current[evt.stepName];
+              const evtMs = new Date(evt.timestamp).getTime();
+              const latencyMs =
+                startedAtMs && Number.isFinite(evtMs) ? Math.max(0, evtMs - startedAtMs) : undefined;
+              if (evt.data !== undefined) {
+                stepDataMap.current[evt.stepName] = evt.data;
+              }
+              const summary = summarizeStepData(evt.stepName, evt.data);
+              setSteps((prev) => {
+                const exists = prev.some((s) => s.stepName === evt.stepName);
+                if (!exists) {
+                  return [
+                    ...prev,
+                    { stepName: evt.stepName, status: evt.status, timestamp: evt.timestamp, latencyMs, summary, data: evt.data },
+                  ];
+                }
+                return prev.map((s) =>
+                  s.stepName === evt.stepName
+                    ? { ...s, status: evt.status, timestamp: evt.timestamp, latencyMs: latencyMs ?? s.latencyMs, summary: summary ?? s.summary, data: evt.data ?? s.data }
+                    : s
+                );
+              });
+              setRawLog((prev) => [
+                ...prev,
+                `[${ts}] ${summary || `${evt.stepName} → ${evt.status}`}`,
+              ]);
+            }
+          }
+
+          if (evt.stepName === "pipeline" && evt.status === "COMPLETED") {
+            const payloadData = evt.data as {
+              decision?: string;
+              ccepScore?: number;
+              threshold?: number;
+              executionMode?: string;
+              isMockLLM?: boolean;
+              llmResponse?: string;
+              signalBreakdown?: Record<string, unknown>;
+              liveHostTelemetry?: LiveHostTelemetry;
+            } | undefined;
+
+            setResult({
+              runId,
+              decision: payloadData?.decision ?? "AUTO_RESOLVE",
+              ccepScore: payloadData?.ccepScore ?? 0,
+              threshold: payloadData?.threshold,
+              executionMode: payloadData?.executionMode,
+              isMockLLM: payloadData?.isMockLLM ?? false,
+              status: "COMPLETED",
+              llmResponse: payloadData?.llmResponse,
+              signalBreakdown: payloadData?.signalBreakdown,
+              stepResults: { ...stepDataMap.current },
+              liveHostTelemetry: payloadData?.liveHostTelemetry,
+              totalDurationMs: Date.now() - runStartedAtRef.current,
+            });
+            setStreaming(false);
+            es.close();
+            esRef.current = null;
+
+            // Quietly hydrate full DB details (stepLogs latencies, full context)
+            api.pipelines
+              .get(runId)
+              .then((detail) => hydrateFromRunDetail(runId, detail, runToken))
+              .catch(() => {});
+            return;
+          }
+
+          if (evt.stepName === "pipeline" && evt.status === "FAILED") {
+            const payloadData = evt.data as { error?: string } | undefined;
+            setError(payloadData?.error || "Pipeline execution failed");
+            setStreaming(false);
+            es.close();
+            esRef.current = null;
+            return;
+          }
+        });
+
+        es.onerror = () => {
+          if (runToken !== activeRunTokenRef.current) return;
+          es.close();
+          esRef.current = null;
+          pollForResult(runId, runToken);
+        };
+      } catch (err: unknown) {
+        if (runToken !== activeRunTokenRef.current) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes("401") || msg.includes("UNAUTHORIZED")) {
+          setError("Your session has expired or you are not signed in. Please sign in at /login with admin credentials.");
         } else {
-          const latencyMs = stepTimers.current[evt.stepName]
-            ? Date.now() - stepTimers.current[evt.stepName]
-            : undefined;
-          setSteps((prev) =>
-            prev.map((s) =>
-              s.stepName === evt.stepName ? { ...s, status: evt.status, latencyMs, data: evt.data } : s
-            )
-          );
+          setError(msg);
         }
-
-        if (evt.stepName === "pipeline" && evt.status === "COMPLETED") {
-          const payload = evt.data as {
-            decision?: string;
-            ccepScore?: number;
-            threshold?: number;
-            isMockLLM?: boolean;
-            liveHostTelemetry?: LiveHostTelemetry;
-          } | undefined;
-          setResult({
-            runId,
-            decision: payload?.decision ?? "AUTO_RESOLVE",
-            ccepScore: payload?.ccepScore ?? 0,
-            threshold: payload?.threshold,
-            isMockLLM: payload?.isMockLLM ?? false,
-            status: "COMPLETED",
-            liveHostTelemetry: payload?.liveHostTelemetry,
-          });
-          setStreaming(false);
-          es.close();
-          esRef.current = null;
-          return;
-        }
-
-        if (evt.stepName === "pipeline" && evt.status === "FAILED") {
-          const payload = evt.data as { error?: string } | undefined;
-          setError(payload?.error || "Pipeline execution failed");
-          setStreaming(false);
-          es.close();
-          esRef.current = null;
-          return;
-        }
-      });
-
-      // Step 3: When SSE closes → poll for final result
-      es.onerror = () => {
-        setRawLog((prev) => [...prev, "[SSE] Stream closed — polling for result…"]);
-        es.close();
-        esRef.current = null;
-        pollForResult(runId);
-      };
-
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes("401") || msg.includes("UNAUTHORIZED")) {
-        setError("Your session has expired or you are not signed in. Please sign in at /login with admin credentials.");
-      } else {
-        setError(msg);
+        setStreaming(false);
       }
-      setStreaming(false);
-    }
-  }, [pollForResult]);
+    },
+    [hydrateFromRunDetail, pollForResult]
+  );
 
   return { run, stop, streaming, steps, rawLog, result, error };
 }

@@ -38,7 +38,10 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
       ctx.ticketDescription = `Error: ${build.errorMessage}. Type: ${build.errorType}. Duration: ${build.duration}s.`;
       ctx.metadata['build'] = build;
       ctx.metadata['errorType'] = build.errorType;
-      ctx.stepResults['fetch_build'] = build;
+      ctx.stepResults['fetch_build'] = {
+        ...build,
+        log: `Fetched ${build.buildId} (${build.workflow} [${build.environment}], ${build.errorType}): ${build.errorMessage.slice(0, 90)}`,
+      };
 
       return ctx;
     },
@@ -71,7 +74,14 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
       }
 
       ctx.metadata['transienceScore'] = transienceScore;
-      ctx.stepResults['fetch_build_history'] = { workflow: build.workflow, environment: build.environment, transienceScore };
+      ctx.stepResults['fetch_build_history'] = {
+        workflow: build.workflow,
+        environment: build.environment,
+        transienceScore,
+        log: transienceScore !== null
+          ? `Historical transience for ${build.workflow} [${build.environment}]: ${(transienceScore * 100).toFixed(0)}%`
+          : `Insufficient build history (<5 runs) for ${build.workflow}; classifying error type + LLM`,
+      };
       return ctx;
     },
   },
@@ -112,7 +122,11 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
       ctx.modelConfidence = llmResult.modelConfidence;
       ctx.dualModelAgreed = llmResult.dualModelAgreed;
       ctx.metadata['rawLlmConfidence'] = llmResult.modelConfidence;
-      ctx.stepResults['classify_error'] = { ...llmResult };
+      ctx.metadata['isMockLLM'] = llmResult.isMock;
+      ctx.stepResults['classify_error'] = {
+        ...llmResult,
+        log: `${llmResult.isMock ? 'Mock LLM' : 'Dual LLM'} error analysis: ${(llmResult.modelConfidence * 100).toFixed(0)}% safe-to-retry confidence`,
+      };
 
       return ctx;
     },
@@ -179,7 +193,12 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
           '#deployments',
           `🔁 Transient build failure auto-retried for \`${build.workflow}\` [${build.environment}] (CCEP: ${ctx.ccepScore.toFixed(3)}, new build: ${retryResult.newBuildId})`
         );
-        ctx.stepResults['execute_or_escalate'] = { action: 'BUILD_AUTO_RETRIED', retryResult, slackResult };
+        ctx.stepResults['execute_or_escalate'] = {
+          action: 'BUILD_AUTO_RETRIED',
+          retryResult,
+          slackResult,
+          log: `Transient error — retried ${build.workflow} (new build ${retryResult.newBuildId}) & posted to #deployments`,
+        };
       } else {
         const severity = build.environment === 'production' ? 'CRITICAL' : 'HIGH';
         const slackResult = await slackConnector.postAlert(
@@ -187,7 +206,11 @@ export const BUILD_DEPLOY_STEPS: Step[] = [
           severity,
           `🚨 Build/Deploy escalated — ${build.errorType} in \`${build.workflow}\` [${build.environment}] (CCEP: ${ctx.ccepScore.toFixed(3)} ≥ ${ctx.threshold}). Manual intervention required: ${ctx.ticketDescription}`
         );
-        ctx.stepResults['execute_or_escalate'] = { action: 'BUILD_ESCALATED_TO_DEVOPS', slackResult };
+        ctx.stepResults['execute_or_escalate'] = {
+          action: 'BUILD_ESCALATED_TO_DEVOPS',
+          slackResult,
+          log: `Persistent ${build.errorType} in ${build.workflow} [${build.environment}] — escalated to #devops-alerts`,
+        };
       }
 
       await recordDecision(ctx, { logTag: 'BUILD_DEPLOY' });

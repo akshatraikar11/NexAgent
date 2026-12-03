@@ -1,47 +1,39 @@
 "use client";
 /**
- * PipelinePageShell — shared layout for all 6 pipeline execution pages.
- * Eliminates the code repetition that was identified as a quality gap.
- *
- * Usage:
- *   <PipelinePageShell
- *     title="Ticket Triage"
- *     icon={<Zap />}
- *     description="ITIL-classified ticket automation"
- *     controls={<>…form fields…</>}
- *     decisionLabel={(d) => d}      // optional custom label
- *   />
+ * PipelinePageShell — shared layout for workflow execution pages.
+ * Displays pre-run issue context, clickable live step inspection,
+ * AI diagnosis & CCEP resolution breakdown, and SSE stream logs.
  */
 
 import { useRef, useEffect, useState, ReactNode } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StatefulButton } from "@/components/ui/stateful-button";
 import { Play, Square, Clock, Terminal, Activity } from "lucide-react";
 import { usePipeline, type StepState } from "@/lib/usePipeline";
 import { api, type RunPipelinePayload, type HealthStatus } from "@/lib/api";
-
-const STATUS_CONFIG: Record<string, { color: string; dotColor: string; terminalClass: string }> = {
-  STARTED:   { color: "text-blue-500",    dotColor: "bg-blue-500",    terminalClass: "terminal-line-started" },
-  COMPLETED: { color: "text-emerald-600", dotColor: "bg-emerald-500", terminalClass: "terminal-line-completed" },
-  RETRYING:  { color: "text-amber-600",   dotColor: "bg-amber-400",   terminalClass: "terminal-line-retrying" },
-  FAILED:    { color: "text-red-600",     dotColor: "bg-red-500",     terminalClass: "terminal-line-failed" },
-};
+import { StepExecutionItem, WorkflowResolutionReport } from "@/components/WorkflowInspector";
 
 interface Props {
   title: string;
   icon: ReactNode;
   description: string;
-  /** Render the form fields — receive { disabled } */
   controls: (args: { disabled: boolean }) => ReactNode;
-  /** Build the payload to send when Run is clicked */
+  /** Optional rich preview of the selected issue, CI trace, build error, or PR diff before clicking Run */
+  issuePreview?: ReactNode;
   buildPayload: () => RunPipelinePayload;
-  /** Optional custom decision label, e.g. "AUTO-MERGED" for MergeGate */
   decisionLabel?: (decision: string) => string;
 }
 
-export function PipelinePageShell({ title, icon, description, controls, buildPayload, decisionLabel }: Props) {
+export function PipelinePageShell({
+  title,
+  icon,
+  description,
+  controls,
+  issuePreview,
+  buildPayload,
+  decisionLabel,
+}: Props) {
   const { run, stop, streaming, steps, rawLog, result, error } = usePipeline();
   const terminalBodyRef = useRef<HTMLDivElement>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -56,171 +48,128 @@ export function PipelinePageShell({ title, icon, description, controls, buildPay
     }
   }, [rawLog]);
 
-  const labelFor = (d: string) => decisionLabel ? decisionLabel(d) : d;
+  const labelFor = (d: string) => (decisionLabel ? decisionLabel(d) : d);
+  const completedCount = steps.filter((s) => s.status === "COMPLETED").length;
 
   return (
     <div className="space-y-6 w-full">
-      {/* Controls card */}
+      {/* Controls + Issue Preview Card */}
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2">
-            <span className="text-primary">{icon}</span>{title}
+            <span className="text-blue-600">{icon}</span>
+            {title}
           </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-xs text-muted-foreground">{description}</p>
-          {controls({ disabled: streaming })}
-          {error && (
-            <div className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2 animate-fade-in">{error}</div>
+          {health?.executionMode && (
+            <span
+              className={`text-[11px] font-mono font-semibold uppercase px-2 py-0.5 rounded border ${
+                health.executionMode === "shadow"
+                  ? "bg-amber-50 text-amber-800 border-amber-200"
+                  : "bg-emerald-50 text-emerald-800 border-emerald-200"
+              }`}
+            >
+              Mode: {health.executionMode}
+            </span>
           )}
-          <div className="flex gap-2 items-center">
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-xs text-slate-600">{description}</p>
+          {controls({ disabled: streaming })}
+
+          {issuePreview && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2 min-w-0">
+              {issuePreview}
+            </div>
+          )}
+
+          {error && (
+            <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 animate-fade-in">
+              {error}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2 items-center pt-1">
             <StatefulButton
               size="sm"
               loading={streaming}
               succeeded={Boolean(result && !error && !streaming)}
-              loadingLabel="Running…"
+              loadingLabel="Running Pipeline…"
               onClick={() => run(buildPayload())}
             >
-              <Play size={13} className="mr-1.5" />Run Pipeline
+              <Play size={13} className="mr-1.5" />
+              Run Pipeline
             </StatefulButton>
             {streaming && (
               <Button size="sm" variant="outline" onClick={stop}>
-                <Square size={13} className="mr-1.5" />Stop
+                <Square size={13} className="mr-1.5" />
+                Stop
               </Button>
+            )}
+            {result && !streaming && (
+              <span className="text-xs text-slate-600 font-mono">
+                Completed {completedCount}/{steps.length || completedCount} steps
+                {result.totalDurationMs !== undefined ? ` in ${result.totalDurationMs}ms` : ""}
+              </span>
             )}
           </div>
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Live steps */}
-        <Card>
-          <CardHeader>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Live Step Execution */}
+        <Card className="lg:col-span-5 min-w-0">
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2">
-              <Clock size={14} className="text-primary" />Live Step Execution
+              <Clock size={14} className="text-blue-600" />
+              Live Step Execution
             </CardTitle>
+            {steps.length > 0 && (
+              <span className="text-[11px] font-mono text-slate-600 tabular-nums">
+                {completedCount}/{steps.length} done · Click step to inspect
+              </span>
+            )}
           </CardHeader>
           <CardContent>
             {steps.length === 0 ? (
               <div className="text-center py-8 space-y-2">
-                <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center mx-auto">
-                  <Clock size={16} className="text-primary/40" />
+                <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto">
+                  <Clock size={16} className="text-slate-500" />
                 </div>
-                <p className="text-sm text-muted-foreground">Steps will appear here as the pipeline executes…</p>
+                <p className="text-sm text-slate-600">
+                  {streaming ? "Waiting for first step event…" : "Click Run Pipeline to inspect each execution step…"}
+                </p>
               </div>
             ) : (
               <div className="space-y-0.5">
-                {steps.map((s: StepState) => {
-                  const cfg = STATUS_CONFIG[s.status] ?? { color: "text-foreground", dotColor: "bg-slate-400" };
-                  return (
-                    <div key={s.stepName} className="flex items-center justify-between py-2 border-b border-border/20 last:border-0 step-connector hover:bg-accent/20 rounded-lg transition-colors duration-200 px-2">
-                      <div className="flex items-center gap-2.5">
-                        <div className={`w-2 h-2 rounded-full ${cfg.dotColor} ${s.status === "STARTED" ? "animate-pulse" : ""}`} />
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <p className="text-sm font-mono font-medium text-foreground">{s.stepName}</p>
-                            {(s.stepName === "generate_response" || s.stepName === "generate_plan" || s.stepName === "dual_llm_consensus" || s.stepName === "analyze_failure" || s.stepName === "classify_error" || s.stepName === "assess_risk") && (
-                              (result ? result.isMockLLM !== false : health?.mockMode) ? (
-                                <span className="text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-                                  MOCK LLM
-                                </span>
-                              ) : health ? (
-                                <span className="text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 border border-emerald-500/30">
-                                  LIVE LLM
-                                </span>
-                              ) : null
-                            )}
-                          </div>
-                          <p className="text-[11px] text-muted-foreground">{new Date(s.timestamp).toLocaleTimeString()}</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {s.latencyMs !== undefined && (
-                          <span className="text-xs text-muted-foreground tabular-nums">{s.latencyMs}ms</span>
-                        )}
-                        <span className={`text-xs font-semibold ${cfg.color}`}>
-                          {s.status}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
+                {steps.map((s: StepState) => (
+                  <StepExecutionItem
+                    key={s.stepName}
+                    step={s}
+                    isMockLLM={result?.isMockLLM}
+                    healthMockMode={health?.mockMode}
+                  />
+                ))}
               </div>
             )}
           </CardContent>
         </Card>
 
-        {/* Result */}
-        <Card>
-          <CardHeader><CardTitle>Result</CardTitle></CardHeader>
+        {/* Resolution & Execution Report */}
+        <Card className="lg:col-span-7 min-w-0">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Activity size={14} className="text-blue-600" />
+              Resolution & Execution Breakdown
+            </CardTitle>
+          </CardHeader>
           <CardContent>
             {result ? (
-              <div className="space-y-3 animate-fade-in">
-                <div className="flex justify-between items-center">
-                  <span className="text-sm text-muted-foreground">Decision</span>
-                  <Badge
-                    variant={
-                      result.decision === "AUTO_RESOLVE"
-                        ? "success"
-                        : result.decision === "AUTO_RESOLVE_FAILED_VERIFICATION"
-                          ? "destructive"
-                          : "warning"
-                    }
-                  >
-                    {result.decision === "AUTO_RESOLVE_FAILED_VERIFICATION"
-                      ? "VERIFICATION FAILED — ESCALATED"
-                      : labelFor(result.decision)}
-                  </Badge>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-sm text-muted-foreground">CCEP Score</span>
-                  <span className="font-bold tabular-nums text-foreground text-lg">{result.ccepScore.toFixed(4)}</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-sm text-muted-foreground">Status</span>
-                  <Badge variant={result.status === "COMPLETED" ? "success" : "destructive"}>{result.status}</Badge>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-sm text-muted-foreground">LLM Source</span>
-                  {result.isMockLLM !== false ? (
-                    <span className="text-[10px] uppercase font-mono font-bold tracking-wider text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-full flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                      MOCK FIXTURE
-                    </span>
-                  ) : (
-                    <span className="text-[10px] uppercase font-mono font-bold tracking-wider text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                      LIVE GEMINI
-                    </span>
-                  )}
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-sm text-muted-foreground">Run ID</span>
-                  <span className="text-xs font-mono text-muted-foreground">{result.runId.slice(0, 18)}…</span>
-                </div>
-                  {/* Visual score bar */}
-                  {(() => {
-                    const activeThreshold = result.threshold ?? 0.32;
-                    return (
-                      <div className="space-y-1.5 pt-1">
-                        <div className="flex justify-between text-xs text-muted-foreground">
-                          <span>CCEP Score</span><span>Threshold {activeThreshold.toFixed(2)}</span>
-                        </div>
-                        <div className="h-2.5 bg-secondary rounded-full overflow-hidden relative">
-                          <div
-                            className={`h-full rounded-full score-bar-fill ${result.decision === "ESCALATE" ? "bg-amber-500" : "bg-emerald-600"}`}
-                            style={{ width: `${Math.min(result.ccepScore * 100, 100)}%` }}
-                          />
-                          <div className="absolute top-0 bottom-0 w-0.5 bg-foreground/30" style={{ left: `${Math.min(activeThreshold * 100, 100)}%` }} />
-                        </div>
-                      </div>
-                    );
-                  })()}
-              </div>
+              <WorkflowResolutionReport result={result} labelFor={labelFor} />
             ) : streaming ? (
-              <div className="space-y-2.5">
-                {[80, 60, 70].map((w, i) => (
-                  <div key={i} className="h-5 rounded-full shimmer" style={{ width: `${w}%` }} />
+              <div className="space-y-3 py-2">
+                <p className="text-xs text-slate-600 font-medium">Executing pipeline DAG steps and computing CCEP decision…</p>
+                {[85, 65, 75].map((w, i) => (
+                  <div key={i} className="h-5 rounded shimmer" style={{ width: `${w}%` }} />
                 ))}
               </div>
             ) : (
@@ -228,18 +177,21 @@ export function PipelinePageShell({ title, icon, description, controls, buildPay
                 <div className="size-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto">
                   <Activity size={16} className="text-slate-600" />
                 </div>
-                <p className="text-sm text-slate-600">No result yet…</p>
+                <p className="text-sm text-slate-600">
+                  No execution report yet — run the workflow to inspect how the issue is diagnosed and solved.
+                </p>
               </div>
             )}
           </CardContent>
         </Card>
       </div>
 
-      {/* SSE log — clean light Google Cloud console */}
+      {/* SSE Event Stream */}
       <Card className="overflow-hidden">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Terminal size={14} className="text-slate-700" />Live SSE Event Stream
+            <Terminal size={14} className="text-slate-700" />
+            Live SSE Event Stream
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0">
@@ -250,20 +202,28 @@ export function PipelinePageShell({ title, icon, description, controls, buildPay
               <div className="terminal-dot bg-emerald-500" />
               <span className="text-[11px] text-slate-600 ms-2 font-mono font-medium">nexagent-sse</span>
             </div>
-            <div ref={terminalBodyRef} className="terminal-body h-36 overflow-y-auto space-y-0.5">
+            <div ref={terminalBodyRef} className="terminal-body h-40 overflow-y-auto space-y-0.5">
               {rawLog.length === 0 ? (
                 <p className="text-slate-600">$ awaiting pipeline execution…</p>
               ) : (
                 rawLog.map((line, i) => {
-                  const cls = line.includes("COMPLETED") ? "terminal-line-completed"
-                    : line.includes("FAILED") ? "terminal-line-failed"
-                    : line.includes("STARTED") ? "terminal-line-started"
-                    : line.includes("RETRY") ? "terminal-line-retrying"
-                    : "";
-                  return <div key={i} className={cls || "text-slate-800"}>
-                    <span className="text-slate-500 me-2 select-none tabular-nums">{String(i + 1).padStart(2, "0")}</span>
-                    {line}
-                  </div>;
+                  const cls = line.includes("COMPLETED") || line.includes("Squash-merged") || line.includes("retried") || line.includes("Auto-Resolved")
+                    ? "terminal-line-completed"
+                    : line.includes("FAILED") || line.includes("Escalated") || line.includes("Regression")
+                      ? "terminal-line-failed"
+                      : line.includes("STARTED") || line.includes("Shadow")
+                        ? "terminal-line-started"
+                        : line.includes("RETRY")
+                          ? "terminal-line-retrying"
+                          : "";
+                  return (
+                    <div key={i} className={`${cls || "text-slate-800"} break-words`}>
+                      <span className="text-slate-500 me-2 select-none tabular-nums">
+                        {String(i + 1).padStart(2, "0")}
+                      </span>
+                      {line}
+                    </div>
+                  );
                 })
               )}
             </div>

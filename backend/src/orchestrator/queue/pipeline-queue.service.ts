@@ -47,6 +47,7 @@ export class PipelineQueueService extends EventEmitter {
   private dlq: DLQRecord[] = [];
   private concurrency = 3;
   private activeWorkers = 0;
+  private inFlightJobIds = new Set<string>();
   private paused = false;
   private timers = new Set<NodeJS.Timeout>();
   private dbPollTimer: NodeJS.Timeout | null = null;
@@ -231,16 +232,24 @@ export class PipelineQueueService extends EventEmitter {
    */
   async reclaimStaleLeasedJobs(staleSecs = 60): Promise<number> {
     return (await this.safeDbOperation(async () => {
-      const result = await prisma.$executeRaw`
-        UPDATE queue_jobs
-        SET status = 'PENDING', "runAt" = NOW()
+      const staleRows = await prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM queue_jobs
         WHERE status = 'RUNNING'
           AND "updatedAt" < NOW() - (${staleSecs} * interval '1 second')
       `;
-      if ((result as number) > 0) {
-        logger.warn({ count: result }, '[QUEUE-PG] Reclaimed stale leased jobs');
+      const reclaimIds = staleRows
+        .map((r) => r.id)
+        .filter((id) => !this.inFlightJobIds.has(id));
+      if (reclaimIds.length === 0) return 0;
+
+      const updated = await prisma.queueJob.updateMany({
+        where: { id: { in: reclaimIds }, status: 'RUNNING' },
+        data: { status: 'PENDING', runAt: new Date() },
+      });
+      if (updated.count > 0) {
+        logger.warn({ count: updated.count }, '[QUEUE-PG] Reclaimed stale leased jobs');
       }
-      return result as number;
+      return updated.count;
     })) ?? 0;
   }
 
@@ -342,14 +351,17 @@ export class PipelineQueueService extends EventEmitter {
    * Shared by both the local MinHeap fast-path and the Postgres SKIP LOCKED worker loop.
    */
   private async executeJob(job: QueueJob, options: { markRunningInDb: boolean }): Promise<void> {
+    this.inFlightJobIds.add(job.id);
     if (options.markRunningInDb) {
       this.markingRunningCount++;
       try {
         await this.safeDbOperation(async () => {
-          await prisma.queueJob.update({
-            where: { id: job.id },
-            data: { status: 'RUNNING', attempts: job.attempts },
-          });
+          // Use DB NOW() so lease timestamps match heartbeat() and reclaimStaleLeasedJobs() clocks
+          await prisma.$executeRaw`
+            UPDATE queue_jobs
+            SET status = 'RUNNING', attempts = ${job.attempts}, "updatedAt" = NOW()
+            WHERE id = ${job.id}
+          `;
         });
       } finally {
         this.markingRunningCount--;
@@ -382,6 +394,7 @@ export class PipelineQueueService extends EventEmitter {
       await this.handleJobFailure(job, err instanceof Error ? err : new Error(String(err)));
     } finally {
       clearInterval(hbTimer);
+      this.inFlightJobIds.delete(job.id);
       this.activeWorkers--;
       this.processNext();
     }
