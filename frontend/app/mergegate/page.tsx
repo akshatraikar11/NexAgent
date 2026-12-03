@@ -47,7 +47,7 @@ export default function MergeGatePage() {
                 />
                 Demo Scenarios
               </label>
-              <label className="flex items-center gap-1.5 cursor-pointer font-medium text-emerald-600 dark:text-emerald-400">
+              <label className="flex items-center gap-1.5 cursor-pointer font-medium text-emerald-700">
                 <input
                   type="radio"
                   name="pr-mode"
@@ -65,7 +65,7 @@ export default function MergeGatePage() {
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-muted-foreground">Select Preset</label>
                   <select
-                    className="w-full h-9 rounded-xl border border-border bg-white px-3 text-sm"
+                    className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
                     value={pr.n}
                     onChange={(e) => {
                       const p = PRS.find((x) => x.n === Number(e.target.value));

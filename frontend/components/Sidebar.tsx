@@ -174,7 +174,7 @@ function SidebarInner({ onClose }: { onClose?: () => void }) {
           if ("separator" in item && item.separator) {
             return isExpanded ? (
               <div key={`sep-${idx}`} className="pt-4 pb-1.5 px-2.5 section-separator">
-                <p className="text-[9px] font-bold uppercase tracking-[0.15em] text-slate-400 whitespace-nowrap">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-600 whitespace-nowrap">
                   {item.separator}
                 </p>
               </div>
