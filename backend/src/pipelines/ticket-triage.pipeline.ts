@@ -1,7 +1,5 @@
 import { Step, PipelineContext } from '../orchestrator/types.js';
-import { JiraMCPConnector } from '../mcp/jira.connector.js';
-import { oktaConnector } from '../mcp/okta.connector.js';
-import { SlackMCPConnector } from '../mcp/slack.connector.js';
+import { JiraMCPConnector } from '../mcp/jira.connector.js';import { SlackMCPConnector } from '../mcp/slack.connector.js';
 import { chromaKBClient } from '../chromadb/client.js';
 import { generateDualLLMResponse } from '../llm/router.js';
 import { buildTicketTriagePrompt } from '../agency/prompts.js';
@@ -310,32 +308,37 @@ export const TICKET_TRIAGE_STEPS: Step[] = [
             actionType = 'PASSWORD_RESET_REQUESTED';
             targetChannel = '#it-identity';
 
-            // Extract email from ticket description if present
-            const emailMatch = `${ctx.ticketTitle} ${ctx.ticketDescription}`.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-            const userEmail = emailMatch?.[0];
+            const ticketKey = ctx.externalTicketId || 'JIRA-101';
 
-            if (userEmail) {
-              // Real Okta password reset
-              const oktaResult = await oktaConnector.resetPassword(userEmail);
-              const slackResult = await slackConnector.postMessage(
-                targetChannel,
-                `🔑 Password reset ${oktaResult.success ? 'executed' : 'attempted'} for \`${userEmail}\` via Okta (Ticket: ${ctx.externalTicketId}, CCEP: ${ctx.ccepScore.toFixed(3)})\n> ${oktaResult.detail}`
-              );
-              const commentResult = await jiraConnector.createComment(
-                ctx.externalTicketId || 'JIRA-101',
-                `[NexAgent AUTO-RESOLVE]\nAction: Okta password reset\nUser: ${userEmail}\nResult: ${oktaResult.detail}\nCCEP: ${ctx.ccepScore.toFixed(4)}`
-              );
-              ctx.stepResults['execute_or_escalate'] = {
-                action: oktaResult.success ? 'OKTA_PASSWORD_RESET_SENT' : 'OKTA_PASSWORD_RESET_FAILED',
-                actionType: 'PASSWORD_RESET',
-                oktaResult,
-                slackResult,
-                commentResult,
-                log: `${oktaResult.success ? '✅' : '⚠️'} Okta password reset for ${userEmail}: ${oktaResult.detail}`,
-              };
-              await recordDecision(ctx, { logTag: 'TICKET_TRIAGE' });
-              return ctx;
-            }
+            // 1. Move to In Progress
+            await jiraConnector.transitionIssue(ticketKey, 'In Progress');
+
+            // 2. Comment with resolution steps
+            const safeRes = redactPIIFromText(ctx.llmResponse || '').slice(0, 300);
+            const commentResult = await jiraConnector.createComment(
+              ticketKey,
+              `[NexAgent AUTO-RESOLVE — Password Reset]\n\nResolution steps:\n1. User should visit the login page and click "Forgot Password"\n2. A reset link will be sent to the registered email\n3. If the email is not received within 5 minutes, check spam or contact IT\n\nAI Recommendation: ${safeRes}\n\nCCEP Confidence: ${ctx.ccepScore.toFixed(4)} — Auto-resolved by NexAgent`
+            );
+
+            // 3. Move to Done
+            const doneResult = await jiraConnector.transitionIssue(ticketKey, 'Done');
+
+            // 4. Notify Slack
+            const slackResult = await slackConnector.postMessage(
+              targetChannel,
+              `✅ Password reset ticket *${ticketKey}* auto-resolved by NexAgent (CCEP: ${ctx.ccepScore.toFixed(3)})\n> Jira status → Done | Resolution steps commented on ticket`
+            );
+
+            ctx.stepResults['execute_or_escalate'] = {
+              action: 'JIRA_TICKET_AUTO_RESOLVED',
+              actionType: 'PASSWORD_RESET',
+              transitionedTo: doneResult.transitionedTo,
+              commentResult,
+              slackResult,
+              log: `✅ Ticket ${ticketKey} auto-resolved: In Progress → Done + resolution comment + Slack #it-identity`,
+            };
+            await recordDecision(ctx, { logTag: 'TICKET_TRIAGE' });
+            return ctx;
           } else if (isAccessRequest) {
             actionType = 'ACCESS_GRANT_REQUESTED';
             targetChannel = '#it-access';
