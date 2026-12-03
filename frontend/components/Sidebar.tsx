@@ -6,7 +6,7 @@ import {
   LayoutDashboard, Home, Ticket, AlertTriangle, BookOpen,
   ClipboardList, ScrollText, Settings, BarChart3, Sliders, LogOut,
   GitBranch, GitMerge, Rocket, Clock, Link2, LineChart, X,
-  Brain, SlidersHorizontal
+  Brain
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
@@ -43,7 +43,6 @@ const navEntries: NavEntry[] = [
   { href: "/settings",            label: "Settings",          icon: Settings },
   { href: "/ccep",                label: "CCEP Engine",       icon: BarChart3 },
   { href: "/weight-drift",        label: "Model Drift",       icon: Sliders },
-  { href: "/onboarding",          label: "Setup Wizard",      icon: SlidersHorizontal },
 ];
 
 // Persistent module-level scroll position across route changes

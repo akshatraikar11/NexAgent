@@ -16,7 +16,6 @@ import {
   Settings,
   BarChart3,
   Sliders,
-  SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
 
@@ -54,5 +53,4 @@ export const NEXAGENT_COMMANDS: NexAgentCommand[] = [
   { label: "Platform Settings & Webhooks", href: "/settings", category: "Platform Ops", icon: Settings, desc: "CCEP weights, threshold, reversibility & webhooks", keywords: ["weights", "webhook", "threshold"] },
   { label: "CCEP Engine Explainability", href: "/ccep", category: "Platform Ops", icon: BarChart3, desc: "4-signal breakdown (w1–w4) & decision trace", keywords: ["formula", "explainability", "scores"] },
   { label: "Model Weight Drift", href: "/weight-drift", category: "Platform Ops", icon: Sliders, desc: "Historical weight drift & policy convergence", keywords: ["drift", "retraining"] },
-  { label: "Setup Wizard", href: "/onboarding", category: "Platform Ops", icon: SlidersHorizontal, desc: "Guided categories, SLA policy & initial threshold", keywords: ["wizard", "setup", "onboarding"] },
 ];

@@ -41,6 +41,7 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
   const [unread, setUnread] = useState(0);
   const [scrolled, setScrolled] = useState(false);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
+  const [healthMode, setHealthMode] = useState<"MOCK" | "SHADOW" | "AUTO" | "OFFLINE">("OFFLINE");
 
   // Search Palette State
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
@@ -59,11 +60,13 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
   const pingHealth = useCallback(async () => {
     try {
       const t0 = performance.now();
-      await api.health();
+      const h = await api.health();
       const duration = Math.max(1, Math.round(performance.now() - t0));
       setLatencyMs(duration);
+      setHealthMode(h.mockMode ? "MOCK" : h.executionMode === "shadow" ? "SHADOW" : "AUTO");
     } catch {
       setLatencyMs(null);
+      setHealthMode("OFFLINE");
     }
   }, []);
 
@@ -211,7 +214,7 @@ export function Header({ mobileMenuButton }: { mobileMenuButton?: ReactNode }) {
           {/* Live API Latency Indicator */}
           <div
             className="hidden sm:inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-full px-2.5 h-8 cursor-default select-none whitespace-nowrap"
-            title="Live Backend /health Latency"
+            title={`Live Backend /health Latency (${healthMode})`}
           >
             <span className={`size-1.5 rounded-full shrink-0 ${latencyMs !== null ? "bg-emerald-600" : "bg-rose-600"}`} />
             <span className="text-[11px] font-mono font-semibold text-emerald-800 tabular-nums">
